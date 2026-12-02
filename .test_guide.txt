@@ -1,0 +1,4 @@
+To run tests in this project, use:
+make test
+
+This command sets the necessary PYTHONPATH and uses the virtual environment binary.

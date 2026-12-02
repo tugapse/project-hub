@@ -39,7 +39,7 @@ from .services.auth import (
     LoginThrottle,
 )
 from .services.database import DatabaseError, ProjectsDatabase
-
+from .services.storage import DATA_DIR
 logger = logging.getLogger("project_hub")
 
 # Some systems (e.g. Windows registry, minimal containers) map these wrongly,
@@ -62,8 +62,7 @@ elif databases.adopt_legacy_data(_users[0].id):
     logger.warning("Moved existing projects into the data folder of user '%s'.", _users[0].username)
 device_flow = DeviceFlow(auth_store)
 login_throttle = LoginThrottle()
-
-
+database = ProjectsDatabase(DATA_DIR)
 # --- Public ---
 
 public = APIRouter(prefix="/api")

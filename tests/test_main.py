@@ -62,11 +62,14 @@ class TestProjectsDatabase(unittest.TestCase):
     """Unit tests for ProjectsDatabase service."""
 
     def setUp(self):
-        self.db = ProjectsDatabase()
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db = ProjectsDatabase(directory=Path(self.tmp_dir.name))
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
 
     def test_initial_state(self):
         self.assertEqual(self.db.get_projects(), [])
-
     def test_sanitize_projects(self):
         p_active = Project(id="1", name="Active", columns=[], status=ProjectStatus.ACTIVE)
         p_not_started = Project(id="2", name="Not Started", columns=[], status=ProjectStatus.NOT_STARTED)
@@ -123,20 +126,19 @@ class TestProjectsDatabase(unittest.TestCase):
 
     def test_save_to_disk_success(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_file = Path(tmpdir) / "projects.json"
-            archived_db_file = Path(tmpdir) / "projects_archived.json"
+            tmp_path = Path(tmpdir)
+            db = ProjectsDatabase(tmp_path)
+            db_file = tmp_path / "projects.json"
+            archived_db_file = tmp_path / "projects_archived.json"
 
-            with patch("src.server.services.database.DB_FILE", db_file), patch(
-                "src.server.services.database.ARCHIVED_DB_FILE", archived_db_file
-            ):
-                p_active = Project(id="1", name="Active", columns=[], status=ProjectStatus.ACTIVE)
-                p_archived = Project(id="2", name="Archived", columns=[], status=ProjectStatus.ARCHIVED)
+            p_active = Project(id="1", name="Active", columns=[], status=ProjectStatus.ACTIVE)
+            p_archived = Project(id="2", name="Archived", columns=[], status=ProjectStatus.ARCHIVED)
 
-                self.db.save_to_disk([p_active, p_archived])
+            db.save_to_disk([p_active, p_archived])
 
-                self.assertTrue(db_file.exists())
-                self.assertTrue(archived_db_file.exists())
-                self.assertEqual(len(self.db.get_projects()), 2)
+            self.assertTrue(db_file.exists())
+            self.assertTrue(archived_db_file.exists())
+            self.assertEqual(len(db.get_projects()), 2)
 
     def test_save_to_disk_oserror_raises_database_error(self):
         with patch.object(self.db, "_write_json_atomic", side_effect=OSError("Disk write error")):
@@ -144,26 +146,41 @@ class TestProjectsDatabase(unittest.TestCase):
                 self.db.save_to_disk([])
 
 
+from src.server.security import require_auth, Principal
+from unittest.mock import MagicMock
+
 class TestAPIEndpoints(unittest.TestCase):
     """Integration tests for FastAPI endpoints."""
 
     def setUp(self):
         self.client = TestClient(app)
+        # Bypass authentication
+        user = MagicMock()
+        user.username = "test_user"
+        principal = Principal(user=user, token=MagicMock())
+        app.dependency_overrides[require_auth] = lambda: principal
 
-    @patch.object(database, "get_projects")
-    def test_get_projects_endpoint(self, mock_get_projects):
-        mock_get_projects.return_value = [
+    def tearDown(self):
+        app.dependency_overrides.clear()
+    def test_get_projects_endpoint(self):
+        mock_db = MagicMock()
+        mock_db.get_projects.return_value = [
             Project(id="p1", name="Test Project", columns=[], status=ProjectStatus.ACTIVE)
         ]
-        response = self.client.get("/api/projects")
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(len(data), 1)
+        from src.server.main import user_database
+        app.dependency_overrides[user_database] = lambda: mock_db
+        try:
+            response = self.client.get("/api/projects")
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertEqual(len(data), 1)
+        finally:
+            app.dependency_overrides.clear()
         self.assertEqual(data[0]["id"], "p1")
         self.assertEqual(data[0]["name"], "Test Project")
 
-    @patch.object(database, "save_to_disk")
-    @patch.object(database, "get_projects")
+    @patch("src.server.main.database.save_to_disk")
+    @patch("src.server.main.database.get_projects")
     def test_update_projects_endpoint_success(self, mock_get_projects, mock_save_to_disk):
         mock_get_projects.return_value = [
             Project(id="p1", name="Project 1", columns=[], status=ProjectStatus.ACTIVE)
@@ -174,8 +191,8 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "success", "count": 1})
         mock_save_to_disk.assert_called_once()
 
-    @patch.object(database, "save_to_disk")
-    @patch.object(database, "get_projects")
+    @patch("src.server.main.database.save_to_disk")
+    @patch("src.server.main.database.get_projects")
     def test_update_projects_fetches_before_saving(self, mock_get_projects, mock_save_to_disk):
         call_sequence = []
         mock_get_projects.side_effect = lambda: call_sequence.append("get_projects") or []
@@ -191,7 +208,7 @@ class TestAPIEndpoints(unittest.TestCase):
         save_idx = call_sequence.index("save_to_disk")
         self.assertLess(first_get_idx, save_idx, "get_projects should be called before save_to_disk")
 
-    @patch.object(database, "save_to_disk", side_effect=DatabaseError("Failed to save"))
+    @patch("src.server.main.database.save_to_disk", side_effect=DatabaseError("Failed to save"))
     def test_update_projects_endpoint_error_handling(self, mock_save_to_disk):
         payload = [{"id": "p1", "name": "Project 1", "columns": [], "status": "active"}]
         response = self.client.post("/api/projects", json=payload)
