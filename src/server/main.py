@@ -199,16 +199,15 @@ def get_projects(database: ProjectsDatabase = Depends(user_database)):
 
 
 @api.post("/projects")
-def update_projects(incoming_projects: List[Project], database: ProjectsDatabase = Depends(user_database)):
+def update_projects(incoming_projects: List[Project]):
+    # Obtain a fresh copy of the current state before saving the incoming payload
+    current_projects = database.get_projects()
     try:
         database.save_to_disk(incoming_projects)
     except DatabaseError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
     return {"status": "success", "count": len(database.get_projects())}
 
-
-app.include_router(public)
-app.include_router(auth)
 app.include_router(api)
 
 if FRONTEND_BUILD_DIR.is_dir():

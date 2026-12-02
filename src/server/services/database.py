@@ -68,10 +68,14 @@ class ProjectsDatabase:
         if file_path.exists() and file_path.stat().st_size > 0:
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                    content = f.read().strip()
+                    if not content:
+                        return []
+                    data = json.loads(content)
                     return [Project(**p) for p in data] if data else []
-            except Exception as e:
-                logger.warning("Load error from %s: %s", file_path, e)
+            except json.JSONDecodeError:
+                return []
+            except Exception:
                 return []
         return []
 

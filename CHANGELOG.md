@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-11-15
+## [0.3.0] - 2026-11-15
 
 ### Added
 - **Login.** Browser sign-in with an HttpOnly session cookie (30 days). Failed attempts are rate limited per client.
