@@ -39,7 +39,6 @@ from .services.auth import (
     LoginThrottle,
 )
 from .services.database import DatabaseError, ProjectsDatabase
-from .services.storage import DATA_DIR
 logger = logging.getLogger("project_hub")
 
 # Some systems (e.g. Windows registry, minimal containers) map these wrongly,
@@ -62,7 +61,6 @@ elif databases.adopt_legacy_data(_users[0].id):
     logger.warning("Moved existing projects into the data folder of user '%s'.", _users[0].username)
 device_flow = DeviceFlow(auth_store)
 login_throttle = LoginThrottle()
-database = ProjectsDatabase(DATA_DIR)
 # --- Public ---
 
 public = APIRouter(prefix="/api")
@@ -198,15 +196,15 @@ def get_projects(database: ProjectsDatabase = Depends(user_database)):
 
 
 @api.post("/projects")
-def update_projects(incoming_projects: List[Project]):
-    # Obtain a fresh copy of the current state before saving the incoming payload
-    current_projects = database.get_projects()
+def update_projects(incoming_projects: List[Project], database: ProjectsDatabase = Depends(user_database)):
     try:
         database.save_to_disk(incoming_projects)
     except DatabaseError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
     return {"status": "success", "count": len(database.get_projects())}
 
+app.include_router(public)
+app.include_router(auth)
 app.include_router(api)
 
 if FRONTEND_BUILD_DIR.is_dir():

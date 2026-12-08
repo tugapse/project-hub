@@ -73,9 +73,8 @@ class ProjectsDatabase:
                         return []
                     data = json.loads(content)
                     return [Project(**p) for p in data] if data else []
-            except json.JSONDecodeError:
-                return []
-            except Exception:
+            except Exception as e:
+                logger.warning("Load error from %s: %s", file_path, e)
                 return []
         return []
 
