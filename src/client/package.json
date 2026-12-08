@@ -3,12 +3,23 @@
   "version": "0.3.0",
   "scripts": {
     "ng": "ng",
+    "prestart": "npm run base-theme",
     "start": "ng serve",
+    "prebuild": "npm run base-theme",
     "build": "ng build",
+    "prewatch": "npm run base-theme",
     "watch": "ng build --watch --configuration development",
+    "pretest": "npm run base-theme",
     "test": "ng test",
+    "prebuild-to-server": "npm run base-theme",
     "build-to-server": "ng build",
-    "build-to-server-hub": "ng build --base-href /hub/"
+    "prebuild-to-server-hub": "npm run base-theme",
+    "build-to-server-hub": "ng build --base-href /hub/",
+    "base-theme": "node scripts/ensure-base-theme.mjs"
+  },
+  "baseTheme": {
+    "repo": "https://github.com/tugapse/base-theme.git",
+    "ref": "v0.1.0"
   },
   "prettier": {
     "printWidth": 100,

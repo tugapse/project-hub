@@ -14,7 +14,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(document:keydown.escape)': 'onEscape()',
+    '(document:keydown.escape)': 'onEscape($event)',
   },
   template: `
     @if (confirm.pending(); as dialog) {
@@ -51,16 +51,16 @@ import { ConfirmService } from '../../core/services/confirm.service';
     .confirm-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.6);
+      background: var(--color-backdrop);
       display: flex;
       align-items: center;
       justify-content: center;
       z-index: 1100; /* above the task modal */
     }
     .confirm-modal {
-      background: var(--bg-card);
-      color: var(--text-main);
-      border: 1px solid var(--border);
+      background: var(--color-surface-raised);
+      color: var(--color-text);
+      border: 1px solid var(--color-border);
       border-radius: 8px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
       width: 400px;
@@ -74,7 +74,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
     }
     p {
       margin: 0 0 20px;
-      color: var(--text-muted);
+      color: var(--color-text-muted);
       line-height: 1.4;
       word-break: break-word;
     }
@@ -91,16 +91,16 @@ import { ConfirmService } from '../../core/services/confirm.service';
     }
     .btn-cancel {
       background: transparent;
-      color: var(--text-muted);
-      border: 1px solid var(--border);
+      color: var(--color-text-muted);
+      border: 1px solid var(--color-border);
     }
     .btn-confirm {
-      background: var(--neon-blue);
-      color: #fff;
+      background: var(--color-accent);
+      color: var(--color-on-accent);
       border: none;
     }
     .btn-confirm.danger {
-      background: var(--neon-red);
+      background: var(--color-danger);
     }
   `,
 })
@@ -113,7 +113,10 @@ export class ConfirmDialogComponent {
     afterRenderEffect(() => this.confirmBtn()?.nativeElement.focus());
   }
 
-  onEscape() {
+  onEscape(event: Event) {
+    if (!this.confirm.pending()) return;
+    // Mark the key as handled so the task modal underneath stays open.
+    event.preventDefault();
     this.confirm.close(false);
   }
 }

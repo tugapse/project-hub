@@ -1,8 +1,12 @@
 @import "@angular/cdk/overlay-prebuilt.css";
+@import "../vendor/base-theme/src/index.css";
 
 body {
   margin: 0;
   padding: 0;
+  /* Overlays and drag previews render directly under body, outside the app wrapper. */
+  background: var(--color-bg);
+  color: var(--color-text);
 }
 
 /* Drag and drop */
@@ -16,25 +20,6 @@ body {
 
 .gu-transit {
   opacity: 0.2;
-}
-
-/* Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: var(--bg-main-light);
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--bg-main-medium);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--bg-main-dark);
 }
 
 body.cdk-dragging {
