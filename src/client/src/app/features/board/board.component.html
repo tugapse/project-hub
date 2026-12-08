@@ -3,6 +3,8 @@
     <app-column
       *ngFor="let column of currentProject.columns"
       [column]="column"
+      [archivedTasks]="column.id === 'done' ? currentProject.archivedTasks : null"
+      (taskRestored)="taskRestored.emit($event)"
       (cdkDropListDropped)="drop($event)"
       (taskOpened)="openTaskPopup($event)"
       (taskDeleted)="deleteTask($event)"

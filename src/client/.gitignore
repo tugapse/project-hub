@@ -40,3 +40,6 @@ testem.log
 # System files
 .DS_Store
 Thumbs.db
+
+# Shared theme (symlink to a local checkout or a clone, see scripts/ensure-base-theme.mjs)
+/vendor

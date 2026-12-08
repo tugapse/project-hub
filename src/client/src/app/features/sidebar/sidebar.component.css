@@ -1,9 +1,9 @@
 :host {
   position: absolute;
   width: 280px;
-  background: var(--bg-sidebar);
+  background: var(--color-surface-sunken);
   /* padding is now on .sidebar-content */
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -43,7 +43,7 @@
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 2px;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   margin: 0;
 }
 
@@ -86,7 +86,7 @@
 }
 
 .project-item.not-started:not(.active) .project-name {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .group-header {
@@ -94,10 +94,10 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 2px;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   margin: 18px 0 10px;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 /* Keep empty groups droppable so projects can be dragged into them. */
@@ -114,10 +114,10 @@
 }
 
 .project-item.active {
-  border-color: var(--neon-blue);
-  background: rgba(56, 189, 248, 0.1);
-  color: var(--neon-blue);
-  box-shadow: 0 0 15px var(--accent-glow);
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  box-shadow: 0 0 15px var(--color-accent-soft);
 }
 
 .project-item .project-item-header span {
@@ -131,7 +131,7 @@
   display: flex;
   height: 6px;
   width: 100%;
-  background-color: var(--bg-column);
+  background-color: var(--color-surface);
   border-radius: 3px;
   overflow: hidden;
 }
@@ -142,21 +142,21 @@
 }
 
 .progress-segment.todo {
-  background-color: var(--neon-red);
+  background-color: var(--color-danger);
 }
 
 .progress-segment.doing {
-  background-color: var(--neon-yellow);
+  background-color: var(--color-warning);
 }
 
 .progress-segment.done {
-  background-color: var(--neon-green);
+  background-color: var(--color-success);
 }
 
 .proj-edit-input {
   background: transparent !important;
   border: none !important;
-  color: var(--neon-blue) !important;
+  color: var(--color-accent) !important;
   font-weight: bold;
   padding: 0 !important;
   width: 100%; /* Take full width of parent */
@@ -167,7 +167,7 @@
 .sidebar-footer {
   display: flex;
   padding: 20px 20px 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 
@@ -175,18 +175,18 @@
   flex-grow: 1;
   border: none;
   background: transparent;
-  color: var(--text-main);
+  color: var(--color-text);
   outline: none;
   font-size: 1rem;
 }
 
 .add-proj-input::placeholder {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .add-proj-btn {
-  background: var(--neon-blue);
-  color: #fff;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 50%;
   width: 30px;
@@ -201,13 +201,13 @@
 }
 
 .add-proj-btn:hover {
-  background: #38bdf8; /* Lighter blue */
+  background: var(--color-accent-hover);
 }
 
 .delete-proj-btn {
   background: transparent;
   border: none;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   cursor: pointer;
   font-size: 24px;
   line-height: 1;
@@ -224,7 +224,7 @@
 
 .delete-proj-btn:hover {
   opacity: 1;
-  color: var(--neon-red);
+  color: var(--color-danger);
   transform: scale(1.2);
 }
 
@@ -259,7 +259,7 @@
 }
 
 .sidebar-link {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   text-decoration: none;
   transition: color 0.2s ease, border-color 0.2s ease;
   border-bottom: 2px solid transparent;
@@ -268,16 +268,16 @@
 }
 
 .sidebar-link:hover {
-  color: var(--neon-blue);
+  color: var(--color-accent);
 }
 
 .sidebar-link.active {
-  color: var(--text-main);
-  border-bottom-color: var(--neon-blue);
+  color: var(--color-text);
+  border-bottom-color: var(--color-accent);
 }
 
 /* Optional separator slash styling */
 .sidebar-separator {
-  color: var(--border);
+  color: var(--color-border);
   user-select: none;
 }

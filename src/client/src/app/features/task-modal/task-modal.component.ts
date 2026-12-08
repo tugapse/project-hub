@@ -5,12 +5,19 @@ import { FormsModule } from "@angular/forms";
 import { TASK_COLORS, TASK_ICONS, Task, ChecklistItem } from '../../core/models';
 import { ConfirmService } from '../../core/services/confirm.service';
 
+type TaskTab = 'checklist' | 'appearance';
+
 @Component({
   selector: 'task-modal',
   standalone: true,
   imports: [CommonModule, FormsModule, DragDropModule],
   templateUrl: './task-modal.component.html',
   styleUrls: ['./task-modal.component.css'],
+  host: {
+    '(document:keydown.escape)': 'onEscape($event)',
+    '(document:keydown.control.enter)': 'onSaveShortcut($event)',
+    '(document:keydown.meta.enter)': 'onSaveShortcut($event)',
+  },
 })
 export class TaskModalComponent {
   private readonly confirm = inject(ConfirmService);
@@ -23,6 +30,13 @@ export class TaskModalComponent {
 
   public readonly TASK_COLORS = TASK_COLORS;
   public readonly TASK_ICONS = TASK_ICONS;
+
+  /** Tabs of the side panel; add an entry here and a matching `@case` in the template. */
+  public readonly tabs: { id: TaskTab; label: string }[] = [
+    { id: 'checklist', label: 'Checklist' },
+    { id: 'appearance', label: 'Appearance' },
+  ];
+  activeTab: TaskTab = 'checklist';
 
   @Input() editingTask: Task | null = null;
   @Input() showPopup: boolean = false;
@@ -67,6 +81,18 @@ export class TaskModalComponent {
   saveAndClose() {
     if (!this.editingTask) return;
     this.update.emit(this.editingTask);
+  }
+
+  onEscape(event: Event) {
+    // The confirm dialog handles Escape itself (and marks it handled) while it is open.
+    if (!this.showPopup || event.defaultPrevented || this.confirm.pending()) return;
+    this.cancel();
+  }
+
+  onSaveShortcut(event: Event) {
+    if (!this.showPopup || this.confirm.pending()) return;
+    event.preventDefault();
+    this.saveAndClose();
   }
 
   cancel() {

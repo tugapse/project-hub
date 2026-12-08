@@ -1,60 +1,102 @@
-@if (showPopup && editingTask){
-
+@if (showPopup && editingTask) {
 <div class="popup-overlay">
-  <div class="popup-modal">
-    <div class="popup-header">
-      <div class="popup-title-container">
-        <span class="popup-title-icon">{{ editingTask.icon }}</span>
-        <input class="task-title-input" [(ngModel)]="editingTask.content">
-      </div>
-      <button (click)="cancel()" class="close-popup"></button>
-    </div>
-    <div class="popup-content-wrapper">
-      <div class="popup-body">
-        <h4><span class="notes-icon-header"></span> Description</h4>
-        <textarea [(ngModel)]="editingTask.description" placeholder="Add a description..." class="desc-area"></textarea>
-        <div class="notes-section">
-          <h4><span class="notes-icon-header"></span> Notes</h4>
-          <textarea [(ngModel)]="editingTask.notes" placeholder="Add some notes..."
-            class="notes-area"></textarea>
-        </div>
-      </div>
-      <div class="popup-sidebar">
-        <div class="checklist-section">
-          <h4><span class="checklist-icon-header"></span> <input [(ngModel)]="editingTask.checklistTitle" class="checklist-title-input"></h4>
-          <div class="checklist-progress-bar-container" *ngIf="editingTask.checklist.length">
-            <div class="checklist-progress-bar-fill" [style.width.%]="getChecklistProgress(editingTask).percentage">
+  <div class="popup-modal" role="dialog" aria-modal="true" aria-labelledby="task-title"
+    [style.--task-color]="editingTask.color || 'var(--color-accent)'">
+
+    <header class="popup-header">
+      <span class="popup-title-icon" aria-hidden="true">{{ editingTask.icon }}</span>
+      <input id="task-title" class="task-title-input" [(ngModel)]="editingTask.content"
+        placeholder="Task title" aria-label="Task title">
+      <button type="button" (click)="cancel()" class="close-popup" aria-label="Close">✕</button>
+    </header>
+
+    <div class="popup-content">
+      <!-- Main column: long-form fields. New text fields go here as extra .field blocks. -->
+      <main class="popup-main">
+        <section class="field">
+          <label class="field-label" for="task-description">Description</label>
+          <textarea id="task-description" [(ngModel)]="editingTask.description"
+            placeholder="Add a description..." class="desc-area"></textarea>
+        </section>
+        <section class="field field-grow">
+          <label class="field-label" for="task-notes">Notes</label>
+          <textarea id="task-notes" [(ngModel)]="editingTask.notes"
+            placeholder="Add some notes..." class="notes-area"></textarea>
+        </section>
+      </main>
+
+      <!-- Side panel: extra content, one tab per kind (see `tabs` in the component). -->
+      <aside class="popup-side">
+        <nav class="side-tabs" role="tablist">
+          @for (tab of tabs; track tab.id) {
+          <button type="button" role="tab" class="side-tab" [class.active]="activeTab === tab.id"
+            [attr.aria-selected]="activeTab === tab.id" (click)="activeTab = tab.id">
+            {{ tab.label }}
+            @if (tab.id === 'checklist' && editingTask.checklist.length) {
+            <span class="tab-badge">{{ getChecklistProgress(editingTask).completed }}/{{ editingTask.checklist.length }}</span>
+            }
+          </button>
+          }
+        </nav>
+
+        <div class="side-panel" role="tabpanel">
+          @switch (activeTab) {
+          @case ('checklist') {
+          <input [(ngModel)]="editingTask.checklistTitle" class="checklist-title-input"
+            placeholder="Checklist title" aria-label="Checklist title">
+          @if (editingTask.checklist.length) {
+          <div class="checklist-progress">
+            <div class="checklist-progress-bar-container">
+              <div class="checklist-progress-bar-fill" [style.width.%]="getChecklistProgress(editingTask).percentage"></div>
             </div>
+            <span class="checklist-progress-label">{{ getChecklistProgress(editingTask).percentage | number: '1.0-0' }}%</span>
           </div>
+          }
           <div class="checklist-items" cdkDropList (cdkDropListDropped)="drop($event)">
-            <div *ngFor="let item of editingTask.checklist; let i = index" class="checklist-item" cdkDrag>
-              <input type="checkbox" [(ngModel)]="item.completed">
-              <input type="text" class="checklist-item-text" [(ngModel)]="item.text">
-              <button (click)="deleteChecklistItem(item)" class="delete-checklist-item"></button>
+            @for (item of editingTask.checklist; track item) {
+            <div class="checklist-item" [class.done]="item.completed" cdkDrag>
+              <span class="drag-handle" cdkDragHandle aria-hidden="true">⋮⋮</span>
+              <input type="checkbox" [(ngModel)]="item.completed" aria-label="Completed">
+              <input type="text" class="checklist-item-text" [(ngModel)]="item.text" [title]="item.text">
+              <button type="button" (click)="deleteChecklistItem(item)" class="delete-checklist-item"
+                aria-label="Delete item">✕</button>
+            </div>
+            }
+          </div>
+          <input #checklistItemInput class="add-checklist-item"
+            (keyup.enter)="addChecklistItem(checklistItemInput.value); checklistItemInput.value=''"
+            placeholder="+ Add an item (Enter)">
+          }
+          @case ('appearance') {
+          <div class="field">
+            <span class="field-label">Color</span>
+            <div class="tool-row">
+              @for (c of TASK_COLORS; track c) {
+              <button type="button" [style.background]="c" (click)="updateTask('color', c)"
+                class="color-dot" [class.selected]="editingTask.color === c" [attr.aria-label]="'Color ' + c"></button>
+              }
             </div>
           </div>
-          <div class="add-checklist-item">
-            <input #checklistItemInput
-              (keyup.enter)="addChecklistItem(checklistItemInput.value); checklistItemInput.value=''"
-              placeholder="+ Add an item">
+          <div class="field">
+            <span class="field-label">Icon</span>
+            <div class="tool-row">
+              @for (i of TASK_ICONS; track i) {
+              <button type="button" (click)="updateTask('icon', i)" class="icon-option"
+                [class.selected]="editingTask.icon === i">{{ i }}</button>
+              }
+            </div>
           </div>
+          }
+          }
         </div>
-        <div class="task-tools">
-          <div class="tool-row">
-            <span *ngFor="let c of TASK_COLORS" [style.background]="c" (click)="updateTask('color', c)"
-              class="color-dot" [class.selected]="editingTask.color === c"></span>
-          </div>
-          <div class="tool-row">
-            <span *ngFor="let i of TASK_ICONS" (click)="updateTask('icon', i)" class="icon-option"
-              [class.selected]="editingTask.icon === i">{{ i }}</span>
-          </div>
-        </div>
-        <div class="popup-footer">
-          <button (click)="cancel()" class="btn-cancel">Close</button>
-          <button (click)="saveAndClose()" class="btn-save">Save</button>
-        </div>
-      </div>
+      </aside>
     </div>
+
+    <footer class="popup-footer">
+      <span class="footer-hint">Esc to close · Ctrl+Enter to save</span>
+      <button type="button" (click)="cancel()" class="btn-cancel">Close</button>
+      <button type="button" (click)="saveAndClose()" class="btn-save">Save</button>
+    </footer>
   </div>
 </div>
 }

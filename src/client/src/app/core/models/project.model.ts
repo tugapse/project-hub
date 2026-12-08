@@ -18,6 +18,8 @@ export interface Task {
   checklistTitle: string;
   checklist: ChecklistItem[];
   notes: string;
+  /** ISO time the task entered the done column; null while it is not done. */
+  completedAt?: string | null;
 }
 
 export interface Column {
@@ -31,7 +33,12 @@ export interface Project {
   name: string;
   columns: Column[];
   status: ProjectStatus;
+  /** Done tasks moved off the board after `UserSettings.archiveDoneAfterDays`. */
+  archivedTasks: Task[];
 }
+
+/** Id of the column whose tasks count as done (and get archived). */
+export const DONE_COLUMN_ID = 'done';
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   [ProjectStatus.NOT_STARTED]: 'Not started',

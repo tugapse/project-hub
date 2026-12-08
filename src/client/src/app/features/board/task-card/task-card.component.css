@@ -1,13 +1,13 @@
 :host {
-  background: var(--bg-card);
+  background: var(--color-surface-raised);
   padding: 16px;
   border-radius: 10px;
   margin-bottom: 12px;
-  border-left: 4px solid var(--text-muted);
+  border-left: 4px solid var(--color-text-muted);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
-  box-shadow: var(--card-shadow);
-  border: 2px solid var(--border);
+  box-shadow: 0 4px 20px var(--color-shadow);
+  border: 2px solid var(--color-border);
   display: block;
   margin: 8px;
   max-height: 150px;
@@ -15,11 +15,11 @@
 
 :host(:hover) {
   transform: translateY(-3px) scale(1.02);
-  border-left-color: var(--neon-blue);
+  border-left-color: var(--color-accent);
 }
 
 :host(.task-done) {
-  border-left-color: #61bd4f;
+  border-left-color: var(--color-success);
   opacity: 0.7;
 }
 
@@ -47,7 +47,7 @@
 }
 
 .delete-task {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   border: none;
   background: none;
   cursor: pointer;
@@ -60,15 +60,15 @@
 
 .delete-task:hover {
   opacity: 1;
-  color: var(--neon-red);
+  color: var(--color-danger);
 }
 
 .task-preview {
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
   opacity: 0.7;
   line-height: 1.4;
 }
@@ -77,9 +77,8 @@
 :host.cdk-drag-preview {
   box-sizing: border-box;
   border-radius: 10px;
-  /* box-shadow: 0 12px 24px rgba(0,0,0,0.5); */
-  background-color: whitesmoke;
-
+  background-color: var(--color-surface-raised);
+  color: var(--color-text);
 }
 
 .cdk-drag-placeholder { opacity: 0; }
@@ -89,7 +88,7 @@
 
 .task-footer{
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   font-weight: 700;
   margin-top: 8px;
 }
@@ -106,6 +105,6 @@
 .progress-bar-fill {
   height: 100%;
   transition: width 0.3s;
-  background: var(--neon-blue);
+  background: var(--color-accent);
 
 }

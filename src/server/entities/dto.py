@@ -21,6 +21,8 @@ class Task(BaseModel):
     checklistTitle:Optional[str] = "" 
     checklist: Optional[List[ChecklistItem]] = []
     notes: Optional[str] = ""
+    # ISO 8601 time the task entered the "done" column; set and cleared by the client.
+    completedAt: Optional[str] = None
 
 class Column(BaseModel):
     id: str
@@ -32,6 +34,21 @@ class Project(BaseModel):
     name: str
     columns: List[Column]
     status:ProjectStatus = ProjectStatus.ACTIVE
+    # Done tasks moved off the board after `UserSettings.archiveDoneAfterDays`.
+    archivedTasks: List[Task] = []
+
+
+# --- Settings ---
+
+class Theme(Enum):
+    LIGHT = "light"
+    DARK = "dark"
+
+class UserSettings(BaseModel):
+    """Per-user preferences, editable from the web app."""
+    # Done tasks older than this many days are archived; 0 disables archiving.
+    archiveDoneAfterDays: int = Field(default=14, ge=0, le=3650)
+    theme: Theme = Theme.LIGHT
 
 
 # --- Auth ---

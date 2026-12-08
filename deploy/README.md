@@ -59,3 +59,13 @@ journalctl -u project-hub -f
 `project-hub` runs the server CLI as the service user, so the files it writes keep the right owner. Changes take effect without a restart.
 
 **Backups:** copy `DATA_DIR`. It holds everything, including users removed with `users remove` (in `deleted/`).
+`install.sh` also saves `DATA_DIR` to `BACKUP_DIR` (default `/opt/project-hub-backups`) as a dated `.tar.gz` before every update, and keeps the newest `BACKUP_KEEP` (default 10).
+
+To restore one:
+
+```bash
+sudo systemctl stop project-hub
+sudo mv /opt/project-hub-data /opt/project-hub-data.old
+sudo tar -xzf /opt/project-hub-backups/project-hub-data-<date>.tar.gz -C /opt
+sudo systemctl start project-hub
+```

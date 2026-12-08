@@ -21,7 +21,7 @@ show_help() {
   echo -e "${BOLD}Options:${COLOR_RESET}"
   echo -e "  ${COLOR_CYAN}-h, --help${COLOR_RESET}     Shows this help message and exits."
   echo -e ""
-  help_settings DES_FOLDER TARGET_DIR DATA_DIR BRANCH REPO_URL APP_PORT BASE_PATH SERVICE_USER
+  help_settings DES_FOLDER TARGET_DIR DATA_DIR BACKUP_DIR BACKUP_KEEP BRANCH REPO_URL APP_PORT BASE_PATH SERVICE_USER
   echo -e ""
   echo -e "Afterwards: ${COLOR_GREEN}sudo ./deploy/setup-nginx.sh${COLOR_RESET} (once) and ${COLOR_GREEN}sudo project-hub users add <name>${COLOR_RESET}"
   echo -e "Details: deploy/README.md"
@@ -68,7 +68,23 @@ if ! id "$SERVICE_USER" &> /dev/null; then
   log_success "Created system user $SERVICE_USER"
 fi
 
-log_info "3. Code ($TARGET_DIR, branch $BRANCH)"
+log_info "3. Backup ($BACKUP_DIR)"
+# Before anything changes, so an update can always be rolled back to the previous data.
+if [ -d "$DATA_DIR" ] && [ -n "$(ls -A "$DATA_DIR")" ]; then
+  mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR"
+  BACKUP_FILE="$BACKUP_DIR/project-hub-data-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$BACKUP_FILE" -C "$(dirname -- "$DATA_DIR")" "$(basename -- "$DATA_DIR")" \
+    || die "Backup of $DATA_DIR failed; nothing was changed."
+  chmod 600 "$BACKUP_FILE"
+  log_success "Saved $BACKUP_FILE"
+  # Keep only the newest BACKUP_KEEP backups.
+  ls -1t "$BACKUP_DIR"/project-hub-data-*.tar.gz | tail -n +$((BACKUP_KEEP + 1)) | xargs -r rm -f --
+else
+  log_info "No data yet; skipping."
+fi
+
+log_info "4. Code ($TARGET_DIR, branch $BRANCH)"
 if [ ! -d "$TARGET_DIR/.git" ]; then
   mkdir -p "$(dirname -- "$TARGET_DIR")"
   git clone --branch "$BRANCH" "$REPO_URL" "$TARGET_DIR"
@@ -81,10 +97,10 @@ else
 fi
 log_success "At $(git -C "$TARGET_DIR" log -1 --format='%h %s')"
 
-log_info "4. Build (base href $BASE_PATH)"
+log_info "5. Build (base href $BASE_PATH)"
 PROJECT_HUB_BASE_HREF="$BASE_PATH" "$TARGET_DIR/build.sh"
 
-log_info "5. Data ($DATA_DIR)"
+log_info "6. Data ($DATA_DIR)"
 # Older installs kept the data inside the checkout.
 if [ -d "$TARGET_DIR/data" ] && [ ! -e "$DATA_DIR" ]; then
   log_info "Moving existing data from $TARGET_DIR/data"
@@ -96,7 +112,7 @@ mkdir -p "$DATA_DIR"
 chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR"
 chmod 700 "$DATA_DIR"
 
-log_info "6. systemd service"
+log_info "7. systemd service"
 if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<CONF
 # Extra settings for the project-hub service (read by systemd and the project-hub command).
@@ -162,7 +178,7 @@ systemctl daemon-reload
 systemctl enable --quiet "$SERVICE_NAME"
 systemctl restart "$SERVICE_NAME"
 
-log_info "7. Health check"
+log_info "8. Health check"
 for _ in $(seq 30); do
   if curl -fs -o /dev/null "http://127.0.0.1:$APP_PORT/api/health"; then
     log_success "$SERVICE_NAME is running on 127.0.0.1:$APP_PORT"

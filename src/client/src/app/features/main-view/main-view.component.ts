@@ -21,4 +21,6 @@ export class MainViewComponent {
   @Output() taskOpened = new EventEmitter<Task>();
   @Output() taskDeleted = new EventEmitter<{ column: Column; task: Task }>();
   @Output() themeToggled = new EventEmitter<void>();
+  @Output() settingsOpened = new EventEmitter<void>();
+  @Output() taskRestored = new EventEmitter<Task>();
 }

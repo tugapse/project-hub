@@ -1,3 +1,4 @@
 export * from './project.model';
 export * from './sync-state';
 export * from './task-options';
+export * from './settings.model';

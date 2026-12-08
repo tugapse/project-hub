@@ -16,6 +16,11 @@ This is a simple Python backend that saves your Kanban board data to a local fil
     * `GET /api/health` is public (used by the run scripts).
 * **Validation:** Uses Pydantic models to make sure the task data coming from the frontend is formatted correctly.
 
+## Environment Variables
+* `PROJECT_HUB_HOST` (default `0.0.0.0`)
+* `PROJECT_HUB_PORT` (default `9998`)
+* `PROJECT_HUB_DATA_DIR` (default `<repo>/data`): `auth.json` plus one folder per user
+
 ## Running it
 1. Install the requirements: `pip install -r src/server/requirements.txt`.
 2. Create a user: `cd src && python3 -m server users add <username>`.

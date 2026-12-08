@@ -40,9 +40,9 @@ import { PROJECT_STATUS_LABELS, ProjectStatus } from '../../core/models';
       flex-shrink: 0;
     }
     svg { width: 100%; height: 100%; }
-    :host(.active) { color: var(--neon-green); }
-    :host(.not_started) { color: var(--text-muted); }
-    :host(.archived) { color: var(--text-muted); opacity: 0.8; }
+    :host(.active) { color: var(--color-success); }
+    :host(.not_started) { color: var(--color-text-muted); }
+    :host(.archived) { color: var(--color-text-muted); opacity: 0.8; }
   `,
 })
 export class ProjectStatusIconComponent {

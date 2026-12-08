@@ -4,6 +4,7 @@
     [syncState]="syncState"
     [isDarkMode]="isDarkMode"
     (themeToggled)="themeToggled.emit()"
+    (settingsOpened)="settingsOpened.emit()"
     (statusChanged)="statusChanged.emit($event)"
   ></app-header>
 
@@ -12,5 +13,6 @@
     (stateChanged)="boardChanged.emit()"
     (taskOpened)="taskOpened.emit($event)"
     (taskDeleted)="taskDeleted.emit($event)"
+    (taskRestored)="taskRestored.emit($event)"
   ></app-board>
 </main>
