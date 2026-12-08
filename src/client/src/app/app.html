@@ -24,7 +24,9 @@
 
         @if (store.currentProject(); as project) {
           <app-main-view class="main-content" [currentProject]="project" [syncState]="store.syncState()"
-            [isDarkMode]="theme.isDarkMode()" (themeToggled)="theme.toggle()" (boardChanged)="store.boardChanged()"
+            [isDarkMode]="theme.isDarkMode()" (themeToggled)="settings.toggleTheme()"
+            (settingsOpened)="showSettings.set(true)"
+            (taskRestored)="store.restoreTask(project, $event)" (boardChanged)="store.boardChanged()"
             (statusChanged)="store.setStatus(project, $event)"
             (taskOpened)="openTask($event)"
             (taskDeleted)="store.deleteTask($event.column, $event.task)"></app-main-view>
@@ -32,6 +34,11 @@
 
         <task-modal [showPopup]="editingTask() !== null" [editingTask]="editingTask()" (close)="closeTask()"
           (update)="saveTask($event)"></task-modal>
+
+        @if (showSettings()) {
+          <app-settings-modal [settings]="settings.settings()" (saved)="settings.update($event); showSettings.set(false)"
+            (closed)="showSettings.set(false)"></app-settings-modal>
+        }
       </div>
     }
   }

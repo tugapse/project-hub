@@ -1,7 +1,19 @@
 <div class="column" *ngIf="column">
   <div class="col-header">
     <h3>{{ column.title }}</h3>
-    <span class="count">{{ column.tasks.length }}</span>
+    <div class="col-header-right">
+      @if (archivedTasks) {
+        <button type="button" class="archived-toggle" role="switch"
+                [attr.aria-checked]="showArchived" [class.on]="showArchived"
+                [disabled]="!archivedTasks.length && !showArchived"
+                [title]="archivedTasks.length ? 'Show or hide archived tasks' : 'No archived tasks yet'"
+                (click)="showArchived = !showArchived">
+          <span class="switch"><span class="knob"></span></span>
+          Archived ({{ archivedTasks.length }})
+        </button>
+      }
+      <span class="count">{{ column.tasks.length }}</span>
+    </div>
   </div>
 
   <div cdkDropList
@@ -14,9 +26,27 @@
                    [task]="task"
                    [style.border-left-color]="task.color"
                    (click)="openTaskPopup(task)"
-                   [class.task-done]="column.title === 'Done'"
+                   [class.task-done]="column.id === 'done'"
                    (taskDeleted)="deleteTask(task)">
     </app-task-card>
+
+    @if (showArchived && archivedTasks?.length) {
+      <div class="archived-divider">Archived</div>
+      @for (task of archivedTasks; track task.id) {
+        <div class="archived-item">
+          <app-task-card [task]="task"
+                         class="archived-card"
+                         [style.border-left-color]="task.color"
+                         (click)="openTaskPopup(task)"
+                         (taskDeleted)="deleteTask(task)">
+          </app-task-card>
+          <div class="archived-meta">
+            <span>Done {{ task.completedAt | date: 'mediumDate' }}</span>
+            <button type="button" class="restore-btn" (click)="taskRestored.emit(task)">Restore</button>
+          </div>
+        </div>
+      }
+    }
 
     <div class="add-box">
       <input class="add-task-input" #tInput (keyup.enter)="addTask(tInput)" placeholder="+ Add Task">

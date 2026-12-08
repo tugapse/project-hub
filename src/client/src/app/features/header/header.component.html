@@ -36,6 +36,7 @@
     <button (click)="onToggleTheme()" class="theme-toggle">
       {{ isDarkMode ? 'Light Mode' : 'Dark Mode' }}
     </button>
+    <button (click)="settingsOpened.emit()" class="theme-toggle">Settings</button>
     <button (click)="auth.logout()" class="theme-toggle" [title]="'Signed in as ' + auth.username()">
       Log out
     </button>

@@ -116,6 +116,7 @@ A user owns a list of **projects**. Each project has an ordered list of **column
 | `name` | string | |
 | `status` | `"not_started"` \| `"active"` \| `"archived"` | Defaults to `"active"` if omitted. |
 | `columns` | Column[] | Order is the display order (left → right). |
+| `archivedTasks` | Task[] | Done tasks moved off the board (see archive rules below). Defaults to `[]`. Keep it when you write. |
 
 ### Column
 
@@ -135,7 +136,7 @@ New projects created by the web app always get these three columns:
 ]
 ```
 
-Older projects may differ, so always find columns by `id` or `title` at runtime instead of assuming positions. A column titled `Done` (case-insensitive) is shown as completed in the UI.
+Older projects may differ, so always find columns by `id` or `title` at runtime instead of assuming positions. The column with id `done` is shown as completed in the UI, and its tasks are the ones that get archived.
 
 ### Task
 
@@ -148,6 +149,7 @@ Older projects may differ, so always find columns by `id` or `title` at runtime 
 | `color` | string | `"#ccc"` | CSS color for the card's left border. UI palette: `#61bd4f` green, `#f2d600` yellow, `#ff9f1a` orange, `#eb5a46` red, `#c377e0` purple, `#0079bf` blue, `#475569` neutral (default for new tasks). |
 | `icon` | string | `"📄"` | An emoji. UI choices: 📝 🚀 🧪 🐞 ✅ 🔥 ⚙️ 💬, or `""` for none. |
 | `checklistTitle` | string | `""` | Heading of the checklist. The UI uses `"Todos :"`. |
+| `completedAt` | string \| null | `null` | ISO 8601 time the task entered the `done` column. Set it when you move a task into `done`; set `null` when you move it out. |
 | `checklist` | ChecklistItem[] | `[]` | |
 
 ### ChecklistItem
@@ -196,6 +198,12 @@ The server stores whatever `status` it receives. To behave like the UI:
 - A `not_started` project becomes `active` as soon as any task is in a column other than the first one. If your tool moves a task out of the first column, set `status` to `"active"`.
 - `archived` projects are hidden from the main list. Don't add tasks to them unless the user asks.
 
+### Task archive rules (applied by the web app, not the server)
+
+- When a task enters the `done` column, its `completedAt` is set to the current time. Moving it out clears it.
+- Done tasks whose `completedAt` is older than the user's `archiveDoneAfterDays` setting (§4) move from the `done` column to the project's `archivedTasks`, newest first. `0` disables this.
+- Restoring a task moves it back to the top of `done` with a fresh `completedAt`.
+
 ---
 
 ## 4. Endpoints
@@ -220,6 +228,23 @@ Returns **all** of the user's projects (`Project[]`), both active and archived, 
 - Fields not in the data model (§3) are **silently dropped**, so you can't store extra metadata on projects or tasks.
 
 There are no per-project or per-task endpoints. Every change is a read-modify-write of the whole list (§6).
+
+### `GET api/settings`
+
+Returns the user's settings:
+
+```json
+{ "archiveDoneAfterDays": 14, "theme": "light" }
+```
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `archiveDoneAfterDays` | integer, 0–3650 | `14` | Done tasks older than this are archived. `0` = never. |
+| `theme` | `"light"` \| `"dark"` | `"light"` | Web app theme. |
+
+### `PUT api/settings`
+
+Replaces the user's settings with the body (same shape; omitted fields get their defaults). Returns the stored settings. `422` on invalid values, `500` if they could not be written.
 
 ### Auth endpoints (reference)
 

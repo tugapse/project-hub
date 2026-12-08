@@ -6,21 +6,22 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from ..entities.dto import Project, ProjectStatus
+from ..entities.dto import Project, ProjectStatus, UserSettings
 from .storage import DATA_DIR, write_json_atomic
 
 logger = logging.getLogger("project_hub")
 
 PROJECTS_FILE = "projects.json"
 ARCHIVED_PROJECTS_FILE = "projects_archived.json"
+SETTINGS_FILE = "settings.json"
 
 
 class DatabaseError(Exception):
-    """Raised when the projects cannot be persisted."""
+    """Raised when the projects or settings cannot be persisted."""
 
 
 class ProjectsDatabase:
-    """The projects of one user, kept in memory and stored in `directory`.
+    """The projects and settings of one user, kept in memory and stored in `directory`.
 
     Active and archived projects live in separate files.
     """
@@ -29,6 +30,8 @@ class ProjectsDatabase:
         self.directory = directory
         self.file = directory / PROJECTS_FILE
         self.archived_file = directory / ARCHIVED_PROJECTS_FILE
+        self.settings_file = directory / SETTINGS_FILE
+        self._settings = UserSettings()
         self._projects_storage: List[Project] = []
         self._archived_projects_storage: List[Project] = []
         self._lock = threading.Lock()
@@ -39,6 +42,28 @@ class ProjectsDatabase:
     def load_from_disk(self):
         self._archived_projects_storage = self.load_json_file(self.archived_file)
         self._projects_storage = self.load_json_file(self.file)
+        self._settings = self._load_settings()
+
+    def get_settings(self) -> UserSettings:
+        return self._settings
+
+    def save_settings(self, settings: UserSettings):
+        with self._lock:
+            try:
+                write_json_atomic(self.settings_file, settings.model_dump(mode="json"))
+            except OSError as e:
+                raise DatabaseError(f"Failed to save settings: {e}") from e
+            self._settings = settings
+
+    def _load_settings(self) -> UserSettings:
+        if not self.settings_file.exists():
+            return UserSettings()
+        try:
+            with open(self.settings_file, "r", encoding="utf-8") as f:
+                return UserSettings(**json.load(f))
+        except Exception as e:
+            logger.warning("Load error from %s, using default settings: %s", self.settings_file, e)
+            return UserSettings()
 
     def save_to_disk(self, incoming_projects: List[Project]):
         """Persists the projects, splitting active and archived into separate files.

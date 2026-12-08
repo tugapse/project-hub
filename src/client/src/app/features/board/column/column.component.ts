@@ -17,11 +17,16 @@ export class ColumnComponent {
 
   @Input() column: Column | null = null;
   @Input() cdkDropListConnectedTo: CdkDropList[] = [];
+  /** Archived done tasks; only given to the done column. */
+  @Input() archivedTasks: Task[] | null = null;
 
   @Output() taskOpened = new EventEmitter<Task>();
   @Output() taskDeleted = new EventEmitter<{ column: Column; task: Task }>();
   @Output() stateChanged = new EventEmitter<void>();
   @Output() cdkDropListDropped = new EventEmitter<CdkDragDrop<Task[]>>();
+  @Output() taskRestored = new EventEmitter<Task>();
+
+  showArchived = false;
 
   openTaskPopup(task: Task) {
     this.taskOpened.emit(task);
@@ -34,7 +39,12 @@ export class ColumnComponent {
       title: 'Delete task',
       message: `Are you sure you want to delete task "${task.content}"?`,
     });
-    if (confirmed) {
+    if (!confirmed) return;
+    const archivedIndex = this.archivedTasks?.indexOf(task) ?? -1;
+    if (archivedIndex !== -1) {
+      this.archivedTasks!.splice(archivedIndex, 1);
+      this.stateChanged.emit();
+    } else {
       this.taskDeleted.emit({ column, task });
     }
   }

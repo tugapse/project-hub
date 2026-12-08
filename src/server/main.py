@@ -19,6 +19,7 @@ from .entities.dto import (
     LoginRequest,
     MeResponse,
     Project,
+    UserSettings,
 )
 from .security import (
     COOKIE_SECURE,
@@ -202,6 +203,20 @@ def update_projects(incoming_projects: List[Project], database: ProjectsDatabase
     except DatabaseError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
     return {"status": "success", "count": len(database.get_projects())}
+
+
+@api.get("/settings", response_model=UserSettings)
+def get_settings(database: ProjectsDatabase = Depends(user_database)):
+    return database.get_settings()
+
+
+@api.put("/settings", response_model=UserSettings)
+def update_settings(settings: UserSettings, database: ProjectsDatabase = Depends(user_database)):
+    try:
+        database.save_settings(settings)
+    except DatabaseError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    return settings
 
 app.include_router(public)
 app.include_router(auth)
