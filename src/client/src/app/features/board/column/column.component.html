@@ -2,6 +2,11 @@
   <div class="col-header">
     <h3>{{ column.title }}</h3>
     <div class="col-header-right">
+      @if (archivedTasks && column.tasks.length) {
+        <button type="button" class="archive-all-btn" title="Archive every task in this column" (click)="archiveAll()">
+          Archive all
+        </button>
+      }
       @if (archivedTasks) {
         <button type="button" class="archived-toggle" role="switch"
                 [attr.aria-checked]="showArchived" [class.on]="showArchived"
@@ -27,6 +32,8 @@
                    [style.border-left-color]="task.color"
                    (click)="openTaskPopup(task)"
                    [class.task-done]="column.id === 'done'"
+                   [archivable]="column.id === 'done'"
+                   (taskArchived)="tasksArchived.emit([$event])"
                    (taskDeleted)="deleteTask(task)">
     </app-task-card>
 

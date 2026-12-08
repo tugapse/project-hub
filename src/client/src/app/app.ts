@@ -1,6 +1,7 @@
 import { Component, OnInit, effect, inject, signal, untracked } from '@angular/core';
 
 import { Task } from './core/models';
+import { isInDoneColumn } from './core/state/done-tasks';
 import { AuthService } from './core/services/auth.service';
 import { ThemeService } from './core/services/theme.service';
 import { ProjectStore } from './core/state/project.store';
@@ -73,6 +74,20 @@ export class AppComponent implements OnInit {
 
   saveTask(task: Task) {
     this.store.updateTask(task);
+    this.closeTask();
+  }
+
+  /** True if the task in the modal can be archived (it is done and still on the board). */
+  canArchiveEditingTask(): boolean {
+    const project = this.store.currentProject();
+    const task = this.editingTask();
+    return !!project && !!task && isInDoneColumn(project, task.id);
+  }
+
+  archiveTask(task: Task) {
+    const project = this.store.currentProject();
+    this.store.updateTask(task);
+    if (project) this.store.archiveTasks(project, [task]);
     this.closeTask();
   }
 

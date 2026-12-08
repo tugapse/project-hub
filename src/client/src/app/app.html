@@ -26,13 +26,15 @@
           <app-main-view class="main-content" [currentProject]="project" [syncState]="store.syncState()"
             [isDarkMode]="theme.isDarkMode()" (themeToggled)="settings.toggleTheme()"
             (settingsOpened)="showSettings.set(true)"
-            (taskRestored)="store.restoreTask(project, $event)" (boardChanged)="store.boardChanged()"
+            (taskRestored)="store.restoreTask(project, $event)"
+            (tasksArchived)="store.archiveTasks(project, $event)" (boardChanged)="store.boardChanged()"
             (statusChanged)="store.setStatus(project, $event)"
             (taskOpened)="openTask($event)"
             (taskDeleted)="store.deleteTask($event.column, $event.task)"></app-main-view>
         }
 
-        <task-modal [showPopup]="editingTask() !== null" [editingTask]="editingTask()" (close)="closeTask()"
+        <task-modal [showPopup]="editingTask() !== null" [editingTask]="editingTask()"
+          [canArchive]="canArchiveEditingTask()" (archive)="archiveTask($event)" (close)="closeTask()"
           (update)="saveTask($event)"></task-modal>
 
         @if (showSettings()) {

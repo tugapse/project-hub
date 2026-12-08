@@ -5,6 +5,7 @@
       [column]="column"
       [archivedTasks]="column.id === 'done' ? currentProject.archivedTasks : null"
       (taskRestored)="taskRestored.emit($event)"
+      (tasksArchived)="tasksArchived.emit($event)"
       (cdkDropListDropped)="drop($event)"
       (taskOpened)="openTaskPopup($event)"
       (taskDeleted)="deleteTask($event)"

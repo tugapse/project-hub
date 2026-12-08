@@ -94,6 +94,9 @@
 
     <footer class="popup-footer">
       <span class="footer-hint">Esc to close · Ctrl+Enter to save</span>
+      @if (canArchive && editingTask) {
+        <button type="button" (click)="archive.emit(editingTask)" class="btn-cancel">Archive</button>
+      }
       <button type="button" (click)="cancel()" class="btn-cancel">Close</button>
       <button type="button" (click)="saveAndClose()" class="btn-save">Save</button>
     </footer>
