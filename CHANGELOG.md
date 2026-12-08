@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-08
+
+### Added
+- Archive done tasks manually, without waiting for the archive period: an archive button on done task cards and in the task dialog, and "Archive all" in the Done column header. Only tasks in Done can be archived.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added
