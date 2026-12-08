@@ -44,6 +44,9 @@ require_root() {
 DES_FOLDER=${DES_FOLDER:-/opt}
 TARGET_DIR=${TARGET_DIR:-$DES_FOLDER/project-hub}
 DATA_DIR=${DATA_DIR:-$(dirname -- "$TARGET_DIR")/project-hub-data}
+# Each update first saves the data here as a dated .tar.gz; only the newest BACKUP_KEEP are kept.
+BACKUP_DIR=${BACKUP_DIR:-$(dirname -- "$TARGET_DIR")/project-hub-backups}
+BACKUP_KEEP=${BACKUP_KEEP:-10}
 
 REPO_URL=${REPO_URL:-https://github.com/tugapse/project-hub}
 BRANCH=${BRANCH:-master}
