@@ -5,6 +5,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Added
+- **Task archive.** Done tasks are archived automatically after a number of days (default 14, `0` = never). Tasks record when they were completed (`completedAt`), and archived tasks are kept per project (`archivedTasks`).
+- "Archived" toggle in the Done column header to show archived tasks, with restore, edit and delete.
+- **User settings.** Per-user settings stored on the server (`GET`/`PUT api/settings`) and a Settings dialog in the header, with the archive period and the theme. The theme now follows the user across devices.
+- `deploy/install.sh` backs up the data to `/opt/project-hub-backups` before every update and keeps the newest 10. `deploy/README.md` explains how to restore one.
+- API documentation for tools and agents (`docs/API.md`).
+
+### Changed
+- Colors come from the shared `base-theme` package.
+
+### Fixed
+- Board columns fit the window and scroll, instead of growing past it.
+- Sign-in routes were missing in 0.3.0, so nobody could log in, and saved projects went to a shared database instead of the user's.
+- JSON load errors are logged instead of silently returning no projects.
+
+### Upgrading
+- Tasks already in Done are stamped with the time of the first load after the upgrade, so they are archived only after the archive period from then.
+
 ## [0.3.0] - 2026-11-15
 
 ### Added
