@@ -1,5 +1,5 @@
 import { Project, ProjectStatus, Task } from '../models';
-import { restoreArchivedTask, updateDoneTasks } from './done-tasks';
+import { archiveDoneTasksNow, restoreArchivedTask, updateDoneTasks } from './done-tasks';
 
 const NOW = new Date('2026-12-08T12:00:00.000Z');
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
@@ -60,5 +60,23 @@ describe('restoreArchivedTask', () => {
     expect(p.archivedTasks).toEqual([]);
     expect(p.columns[2].tasks.map((t) => t.id)).toEqual([1, 2]);
     expect(p.columns[2].tasks[0].completedAt).toBe(NOW.toISOString());
+  });
+});
+
+describe('archiveDoneTasksNow', () => {
+  it('archives the chosen done tasks at once, keeping their completion time', () => {
+    const p = project([], [task(1, daysAgo(1)), task(2, daysAgo(2)), task(3)], [task(9, daysAgo(40))]);
+    expect(archiveDoneTasksNow(p, [1, 3], NOW)).toBeTrue();
+    expect(p.columns[2].tasks.map((t) => t.id)).toEqual([2]);
+    expect(p.archivedTasks.map((t) => t.id)).toEqual([1, 3, 9]);
+    expect(p.archivedTasks[0].completedAt).toBe(daysAgo(1));
+    expect(p.archivedTasks[1].completedAt).toBe(NOW.toISOString());
+  });
+
+  it('never archives tasks outside the done column', () => {
+    const p = project([task(1)], []);
+    expect(archiveDoneTasksNow(p, [1], NOW)).toBeFalse();
+    expect(p.columns[0].tasks.length).toBe(1);
+    expect(p.archivedTasks).toEqual([]);
   });
 });

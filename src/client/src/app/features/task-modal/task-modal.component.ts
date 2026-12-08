@@ -40,9 +40,13 @@ export class TaskModalComponent {
 
   @Input() editingTask: Task | null = null;
   @Input() showPopup: boolean = false;
+  /** Shows the archive button; true for done tasks still on the board. */
+  @Input() canArchive = false;
 
   @Output() update = new EventEmitter<Task>();
   @Output() close = new EventEmitter<void>();
+  /** Save the edits, then archive the task. */
+  @Output() archive = new EventEmitter<Task>();
 
   addChecklistItem(text: string) {
     if (text && this.editingTask) {

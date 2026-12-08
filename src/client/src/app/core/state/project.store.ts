@@ -5,7 +5,7 @@ import { Subject, catchError, concatMap, debounceTime, map, of } from 'rxjs';
 import { Column, Project, ProjectStatus, SyncState, Task } from '../models';
 import { ApiService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
-import { restoreArchivedTask, updateDoneTasks } from './done-tasks';
+import { archiveDoneTasksNow, restoreArchivedTask, updateDoneTasks } from './done-tasks';
 import { SettingsStore } from './settings.store';
 
 /** Prefix of the localStorage key that remembers each user's last opened project. */
@@ -153,6 +153,14 @@ export class ProjectStore {
     if (!this.loaded() || !this.settings.loaded()) return;
     const days = this.settings.settings().archiveDoneAfterDays;
     if (updateDoneTasks(this.projects(), days, new Date())) {
+      this.projects.update((list) => [...list]);
+      this.save();
+    }
+  }
+
+  /** Archives done tasks now, without waiting for the archive period. */
+  archiveTasks(project: Project, tasks: Task[]) {
+    if (archiveDoneTasksNow(project, tasks.map((t) => t.id), new Date())) {
       this.projects.update((list) => [...list]);
       this.save();
     }

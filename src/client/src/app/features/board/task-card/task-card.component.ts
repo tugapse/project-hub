@@ -24,6 +24,9 @@ export class TaskCardComponent {
 
   @Output() taskOpened = new EventEmitter<Task>();
   @Output() taskDeleted = new EventEmitter<Task>();
+  @Output() taskArchived = new EventEmitter<Task>();
+  /** Shows the archive button (done tasks still on the board). */
+  @Input() archivable = false;
 
   @HostBinding('class') className = 'task-card';
 
@@ -69,6 +72,11 @@ export class TaskCardComponent {
       total,
       percentage,
     };
+  }
+
+  archiveTask(event: MouseEvent) {
+    event.stopPropagation();
+    this.taskArchived.emit(this.task);
   }
 
   deleteTask(event: MouseEvent) {

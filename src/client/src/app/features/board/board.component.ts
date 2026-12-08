@@ -22,6 +22,7 @@ export class BoardComponent {
   @Output() taskOpened = new EventEmitter<Task>();
   @Output() taskDeleted = new EventEmitter<{ column: Column; task: Task }>();
   @Output() taskRestored = new EventEmitter<Task>();
+  @Output() tasksArchived = new EventEmitter<Task[]>();
   @Output() stateChanged = new EventEmitter<void>(); // New consolidated event
 
   // --- Event Emitters ---

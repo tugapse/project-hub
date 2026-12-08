@@ -25,6 +25,8 @@ export class ColumnComponent {
   @Output() stateChanged = new EventEmitter<void>();
   @Output() cdkDropListDropped = new EventEmitter<CdkDragDrop<Task[]>>();
   @Output() taskRestored = new EventEmitter<Task>();
+  /** Done tasks to archive now (one, or the whole column). */
+  @Output() tasksArchived = new EventEmitter<Task[]>();
 
   showArchived = false;
 
@@ -47,6 +49,18 @@ export class ColumnComponent {
     } else {
       this.taskDeleted.emit({ column, task });
     }
+  }
+
+  async archiveAll() {
+    const tasks = [...(this.column?.tasks ?? [])];
+    if (tasks.length === 0) return;
+    const confirmed = await this.confirm.confirm({
+      title: 'Archive all done tasks',
+      message: `Archive ${tasks.length === 1 ? 'the task' : `all ${tasks.length} tasks`} in this column? You can restore them from the archive.`,
+      confirmText: 'Archive',
+      danger: false,
+    });
+    if (confirmed) this.tasksArchived.emit(tasks);
   }
 
   addTask(inputElement: HTMLInputElement) {

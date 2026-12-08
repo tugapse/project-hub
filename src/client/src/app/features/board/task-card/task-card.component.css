@@ -108,3 +108,29 @@
   background: var(--color-accent);
 
 }
+.task-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.archive-task {
+  display: flex;
+  color: var(--color-text-muted);
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0.5;
+  transition: 0.2s;
+}
+
+.archive-task svg {
+  width: 15px;
+  height: 15px;
+}
+
+.archive-task:hover {
+  opacity: 1;
+  color: var(--color-accent);
+}

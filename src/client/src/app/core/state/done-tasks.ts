@@ -41,6 +41,29 @@ export function updateDoneTasks(projects: Project[], archiveAfterDays: number, n
   return changed;
 }
 
+/**
+ * Archives the given tasks right away, ignoring the archive period.
+ * Only tasks in the done column are archived; returns true if any was.
+ */
+export function archiveDoneTasksNow(project: Project, taskIds: number[], now: Date): boolean {
+  const done = project.columns.find((c) => c.id === DONE_COLUMN_ID);
+  if (!done) return false;
+  const ids = new Set(taskIds);
+  const picked = done.tasks.filter((t) => ids.has(t.id));
+  if (picked.length === 0) return false;
+  for (const task of picked) {
+    task.completedAt ||= now.toISOString();
+  }
+  done.tasks = done.tasks.filter((t) => !ids.has(t.id));
+  project.archivedTasks = [...picked, ...(project.archivedTasks ?? [])];
+  return true;
+}
+
+/** True if the task is on the board in the done column (not archived). */
+export function isInDoneColumn(project: Project, taskId: number): boolean {
+  return !!project.columns.find((c) => c.id === DONE_COLUMN_ID)?.tasks.some((t) => t.id === taskId);
+}
+
 /** Moves an archived task back to the done column, as if it was just completed. */
 export function restoreArchivedTask(project: Project, taskId: number, now: Date): boolean {
   const task = project.archivedTasks.find((t) => t.id === taskId);
