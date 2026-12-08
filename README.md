@@ -81,7 +81,7 @@ The browser signs in with one of those accounts (session cookie, valid for 30 da
 
 **Upgrading from the single-user version:** on the first start, `auth.json` is converted automatically (the existing user and tokens are kept), and `data/projects*.json` are moved into that user's folder.
 
-**API access from code** uses a Bearer token obtained via a *device flow* (like `gh auth login`):
+**API access from code** uses a Bearer token obtained via a *device flow* (like `gh auth login`) — full specification in [docs/API.md](docs/API.md):
 
 ```bash
 python examples/project_hub_client.py login      # prints a URL + code; approve it in the browser
