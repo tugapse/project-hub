@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+- **Granular API.** Per-element endpoints for projects (`GET`/`POST`/`PATCH`/`DELETE api/projects/{pid}`, `POST .../move`), columns (`POST`/`PATCH`/`DELETE`/`move`), and tasks (`POST .../columns/{cid}/tasks`, `PATCH`/`DELETE api/projects/{pid}/tasks/{tid}`, `POST .../move`, `POST .../tasks/archive`, `POST .../restore`). Moving a task before a deleted/missing reference task falls back to the end of the target column.
+- **Data versioning & history.** Per-user append-only operation log (`data/users/<user>/history/operations.jsonl`) recording author (web session or API token name), timestamp, summary, and previous state, plus automatic daily snapshots (`snapshots/YYYY-MM-DD.json`) and configurable retention (`PROJECT_HUB_HISTORY_OP_DAYS`, `PROJECT_HUB_HISTORY_SNAPSHOT_DAYS`).
+- **History endpoints & UI.** `GET api/history`, `POST api/history/operations/{op_id}/undo`, and `POST api/history/snapshots/{snapshot_id}/restore` (undo/restore actions are also logged), with a **History** modal in the header (Activity and Snapshots tabs).
+- **Optimistic concurrency (`If-Match` & `409`).** Monotonic `revision` and `ETag` on projects and tasks; `PATCH`, `move`, and `DELETE` validate `If-Match` and return `409 Conflict` with the current server value when stale. The UI displays a conflict dialog to keep the server version or overwrite.
+- **Live updates.** Server-Sent Events stream (`GET api/events` with `X-Accel-Buffering: no`) plus focus/visibility/periodic refresh to keep open tabs synchronized automatically.
+
+### Changed
+- Server now enforces business rules on granular writes (`completedAt` stamped/cleared when entering/leaving `done`, `not_started` projects auto-promoted to `active` when a task leaves the first column).
+- `ProjectStore` uses optimistic granular updates with rollback on error instead of a debounced full-list save.
+- Bulk `POST api/projects` (array body) is now deprecated (`Deprecation: true` header).
+- Updated `docs/API.md`, `examples/project_hub_client.py`, and `Makefile` test target.
+
+### Fixed
+- Lowered sidebar (`100`) and sidebar collapse toggle (`101`) `z-index` below modal backdrops (`1000+`).
+
 ## [0.4.1] - 2026-12-08
 
 ### Added
