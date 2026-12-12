@@ -20,6 +20,7 @@ from ..entities.dto import (
     UserSettings,
 )
 from . import mutations
+from .events import event_bus
 from .history import HistoryAuthor, HistoryEntry, HistoryStore, apply_undo
 from .rules import DONE_COLUMN_ID
 from .storage import DATA_DIR, write_json_atomic
@@ -43,12 +44,13 @@ class ProjectsDatabase:
     Active and archived projects live in separate files.
     """
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, on_change: Optional[Callable[[], None]] = None):
         self.directory = directory
         self.file = directory / PROJECTS_FILE
         self.archived_file = directory / ARCHIVED_PROJECTS_FILE
         self.settings_file = directory / SETTINGS_FILE
         self.history = HistoryStore(directory / "history")
+        self._on_change = on_change
         self._settings = UserSettings()
         self._projects_storage: List[Project] = []
         self._archived_projects_storage: List[Project] = []
@@ -112,6 +114,8 @@ class ProjectsDatabase:
 
         self._projects_storage = sanitized["active"]
         self._archived_projects_storage = sanitized["archived"]
+        if self._on_change is not None:
+            self._on_change()
 
     def _mutate(
         self,
@@ -561,7 +565,10 @@ class DatabaseRegistry:
         with self._lock:
             db = self._databases.get(user_id)
             if db is None:
-                db = ProjectsDatabase(self.user_dir(user_id))
+                db = ProjectsDatabase(
+                    self.user_dir(user_id),
+                    on_change=lambda uid=user_id: event_bus.publish(uid, "projects_changed"),
+                )
                 db.load_from_disk()
                 self._databases[user_id] = db
             return db

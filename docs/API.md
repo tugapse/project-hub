@@ -265,6 +265,17 @@ To avoid overwriting a concurrent edit on the same project or task, send `If-Mat
 
 Omitting `If-Match` (or sending `If-Match: *`) applies the change unconditionally.
 
+### Live updates (`GET api/events` — Server-Sent Events)
+
+`GET api/events` opens a `text/event-stream` SSE connection for the authenticated user (sending `X-Accel-Buffering: no` for reverse proxies). Whenever any client (another browser tab, Jarvis, or a script) modifies that user's projects, the server emits:
+
+```
+event: projects_changed
+data: {"ts": 1796822252663}
+```
+
+A `: keepalive` comment is sent every 25 seconds. The web app subscribes automatically while signed in and refreshes the board when idle.
+
 ### History & Snapshots
 
 Every mutation is appended to a per-user operation log (`data/users/<user>/history/operations.jsonl`) with author (browser session or API token name), timestamp, operation name, summary, and previous state. A daily snapshot is automatically saved once per UTC day (`snapshots/YYYY-MM-DD.json`). Retention defaults to 30 days for operations (`PROJECT_HUB_HISTORY_OP_DAYS`) and 90 days for snapshots (`PROJECT_HUB_HISTORY_SNAPSHOT_DAYS`).
