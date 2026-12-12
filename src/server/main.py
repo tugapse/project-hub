@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import logging
 import mimetypes
 import os
@@ -24,6 +25,7 @@ from .entities.dto import (
 from .routers.events import router as events_router
 from .routers.history import router as history_router
 from .routers.projects import router as projects_router
+from .routers.sync import router as sync_router
 from .security import (
     COOKIE_SECURE,
     SESSION_COOKIE,
@@ -33,6 +35,7 @@ from .security import (
     extract_token,
     require_auth,
     require_session,
+    sync_manager,
     user_database,
 )
 from .services.auth import (
@@ -55,7 +58,16 @@ FRONTEND_BUILD_DIR = Path(__file__).resolve().parents[2] / "dist"
 # Public base URL of the client (e.g. "https://example.com/hub/"); used in device-flow links.
 PUBLIC_URL = os.getenv("PROJECT_HUB_PUBLIC_URL")
 
-app = FastAPI(title="Project Hub")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    await sync_manager.start()
+    try:
+        yield
+    finally:
+        await sync_manager.stop()
+
+
+app = FastAPI(title="Project Hub", lifespan=_lifespan)
 
 auth_store.load()
 _users = auth_store.list_users()
@@ -212,6 +224,7 @@ app.include_router(auth)
 app.include_router(projects_router)
 app.include_router(history_router)
 app.include_router(events_router)
+app.include_router(sync_router)
 app.include_router(api)
 
 if FRONTEND_BUILD_DIR.is_dir():

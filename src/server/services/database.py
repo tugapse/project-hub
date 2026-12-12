@@ -22,6 +22,7 @@ from ..entities.dto import (
 from . import mutations
 from .events import event_bus
 from .history import HistoryAuthor, HistoryEntry, HistoryStore, apply_undo
+from .idempotency import IdempotencyStore
 from .rules import DONE_COLUMN_ID
 from .storage import DATA_DIR, write_json_atomic
 
@@ -44,13 +45,20 @@ class ProjectsDatabase:
     Active and archived projects live in separate files.
     """
 
-    def __init__(self, directory: Path, on_change: Optional[Callable[[], None]] = None):
+    def __init__(
+        self,
+        directory: Path,
+        on_change: Optional[Callable[[], None]] = None,
+        on_mutation: Optional[Callable[[dict], None]] = None,
+    ):
         self.directory = directory
         self.file = directory / PROJECTS_FILE
         self.archived_file = directory / ARCHIVED_PROJECTS_FILE
         self.settings_file = directory / SETTINGS_FILE
         self.history = HistoryStore(directory / "history")
+        self.idempotency = IdempotencyStore(directory / "sync_idempotency.json")
         self._on_change = on_change
+        self._on_mutation = on_mutation
         self._settings = UserSettings()
         self._projects_storage: List[Project] = []
         self._archived_projects_storage: List[Project] = []
@@ -74,6 +82,29 @@ class ProjectsDatabase:
             except OSError as e:
                 raise DatabaseError(f"Failed to save settings: {e}") from e
             self._settings = settings
+        if self._on_mutation is not None:
+            self._on_mutation(
+                {
+                    "operation": "settings.update",
+                    "payload": settings.model_dump(mode="json"),
+                }
+            )
+
+    def apply_remote_state(
+        self,
+        projects: Optional[List[Project]],
+        settings: Optional[UserSettings] = None,
+    ) -> None:
+        """Applies pulled remote state without triggering outbox mutation recording."""
+        with self._lock:
+            if settings is not None:
+                try:
+                    write_json_atomic(self.settings_file, settings.model_dump(mode="json"))
+                except OSError as e:
+                    raise DatabaseError(f"Failed to save settings: {e}") from e
+                self._settings = settings
+            if projects is not None:
+                self._persist_locked(projects)
 
     def _load_settings(self) -> UserSettings:
         if not self.settings_file.exists():
@@ -142,6 +173,8 @@ class ProjectsDatabase:
                 project_name=meta.get("project_name"),
                 target_id=meta.get("target_id"),
             )
+        if self._on_mutation is not None and meta is not None and meta.get("sync"):
+            self._on_mutation(meta["sync"])
         return result
 
     # --- Granular operations ---
@@ -160,6 +193,17 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": project.id,
                 "previous_state": {"project_id": project.id},
+                "sync": {
+                    "operation": "project.create",
+                    "project_id": project.id,
+                    "target_id": project.id,
+                    "payload": {
+                        "id": project.id,
+                        "name": project.name,
+                        "status": project.status.value,
+                        "columns": [c.model_dump(mode="json") for c in project.columns],
+                    },
+                },
             }
         return self._mutate(op, author=author)
 
@@ -172,6 +216,7 @@ class ProjectsDatabase:
     ) -> Project:
         def op(ps: List[Project]):
             existing = mutations.find_project(ps, project_id)
+            base_rev = existing.revision
             prev_fields = {}
             for field in patch.model_fields_set:
                 val = getattr(existing, field)
@@ -185,6 +230,13 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": project.id,
                 "previous_state": {"project_id": project.id, "fields": prev_fields},
+                "sync": {
+                    "operation": "project.update",
+                    "project_id": project.id,
+                    "target_id": project.id,
+                    "base_revision": base_rev,
+                    "payload": patch.model_dump(mode="json", exclude_unset=True),
+                },
             }
         return self._mutate(op, author=author)
 
@@ -196,6 +248,8 @@ class ProjectsDatabase:
     ) -> Project:
         def op(ps: List[Project]):
             idx = next((i for i, p in enumerate(ps) if p.id == project_id), None)
+            existing = mutations.find_project(ps, project_id)
+            base_rev = existing.revision
             deleted = mutations.delete_project(ps, project_id, expected_revision=expected_revision)
             return deleted, {
                 "operation": "project.delete",
@@ -204,6 +258,13 @@ class ProjectsDatabase:
                 "project_name": deleted.name,
                 "target_id": deleted.id,
                 "previous_state": {"project": deleted.model_dump(mode="json"), "index": idx or 0},
+                "sync": {
+                    "operation": "project.delete",
+                    "project_id": deleted.id,
+                    "target_id": deleted.id,
+                    "base_revision": base_rev,
+                    "payload": {},
+                },
             }
         return self._mutate(op, author=author)
 
@@ -218,10 +279,14 @@ class ProjectsDatabase:
         def op(ps: List[Project]):
             idx = next((i for i, p in enumerate(ps) if p.id == project_id), None)
             existing = mutations.find_project(ps, project_id)
+            base_rev = existing.revision
             old_status = existing.status.value
             project = mutations.move_project(
                 ps, project_id, before=before, status=status, expected_revision=expected_revision
             )
+            sync_payload = {"before": before}
+            if status is not None:
+                sync_payload["status"] = status.value
             return project, {
                 "operation": "project.move",
                 "summary": f"Moved project '{project.name}'",
@@ -229,6 +294,13 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": project.id,
                 "previous_state": {"project_id": project.id, "index": idx or 0, "status": old_status},
+                "sync": {
+                    "operation": "project.move",
+                    "project_id": project.id,
+                    "target_id": project.id,
+                    "base_revision": base_rev,
+                    "payload": sync_payload,
+                },
             }
         return self._mutate(op, author=author)
 
@@ -243,6 +315,13 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": col.id,
                 "previous_state": {"project_id": project.id, "column_id": col.id},
+                "sync": {
+                    "operation": "column.create",
+                    "project_id": project.id,
+                    "column_id": col.id,
+                    "target_id": col.id,
+                    "payload": {"id": col.id, "title": col.title},
+                },
             }
         return self._mutate(op, author=author)
 
@@ -260,6 +339,13 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": col.id,
                 "previous_state": {"project_id": project.id, "column_id": col.id, "title": old_title},
+                "sync": {
+                    "operation": "column.update",
+                    "project_id": project.id,
+                    "column_id": col.id,
+                    "target_id": col.id,
+                    "payload": patch.model_dump(mode="json", exclude_unset=True),
+                },
             }
         return self._mutate(op, author=author)
 
@@ -275,6 +361,13 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": col.id,
                 "previous_state": {"project_id": project.id, "column": col.model_dump(mode="json"), "index": idx},
+                "sync": {
+                    "operation": "column.delete",
+                    "project_id": project.id,
+                    "column_id": col.id,
+                    "target_id": col.id,
+                    "payload": {},
+                },
             }
         return self._mutate(op, author=author)
 
@@ -292,6 +385,13 @@ class ProjectsDatabase:
                 "project_name": project.name,
                 "target_id": col.id,
                 "previous_state": {"project_id": project.id, "column_id": col.id, "index": idx},
+                "sync": {
+                    "operation": "column.move",
+                    "project_id": project.id,
+                    "column_id": col.id,
+                    "target_id": col.id,
+                    "payload": {"before": before},
+                },
             }
         return self._mutate(op, author=author)
 
@@ -315,6 +415,23 @@ class ProjectsDatabase:
                     "task_id": task.id,
                     "project_status": old_status,
                 },
+                "sync": {
+                    "operation": "task.create",
+                    "project_id": project.id,
+                    "column_id": column_id,
+                    "target_id": str(task.id),
+                    "payload": {
+                        "id": task.id,
+                        "content": task.content,
+                        "description": task.description or "",
+                        "color": task.color or "#475569",
+                        "icon": task.icon or "📄",
+                        "checklistTitle": task.checklistTitle or "",
+                        "checklist": [i.model_dump(mode="json") for i in (task.checklist or [])],
+                        "notes": task.notes or "",
+                        "completedAt": task.completedAt,
+                    },
+                },
             }
         return self._mutate(op, author=author)
 
@@ -329,6 +446,7 @@ class ProjectsDatabase:
         def op(ps: List[Project]):
             project = mutations.find_project(ps, project_id)
             _, _, existing_task = mutations.find_task(project, task_id)
+            base_rev = existing_task.revision
             prev_fields = {}
             for field in patch.model_fields_set:
                 val = getattr(existing_task, field)
@@ -348,6 +466,13 @@ class ProjectsDatabase:
                     "task_id": task.id,
                     "fields": prev_fields,
                 },
+                "sync": {
+                    "operation": "task.update",
+                    "project_id": project.id,
+                    "target_id": str(task.id),
+                    "base_revision": base_rev,
+                    "payload": patch.model_dump(mode="json", exclude_unset=True),
+                },
             }
         return self._mutate(op, author=author)
 
@@ -360,7 +485,8 @@ class ProjectsDatabase:
     ) -> Task:
         def op(ps: List[Project]):
             project = mutations.find_project(ps, project_id)
-            col, idx, _ = mutations.find_task(project, task_id)
+            col, idx, existing_task = mutations.find_task(project, task_id)
+            base_rev = existing_task.revision
             col_id = col.id if col is not None else None
             deleted = mutations.delete_task(ps, project_id, task_id, expected_revision=expected_revision)
             return deleted, {
@@ -374,6 +500,13 @@ class ProjectsDatabase:
                     "column_id": col_id,
                     "index": idx,
                     "task": deleted.model_dump(mode="json"),
+                },
+                "sync": {
+                    "operation": "task.delete",
+                    "project_id": project.id,
+                    "target_id": str(deleted.id),
+                    "base_revision": base_rev,
+                    "payload": {},
                 },
             }
         return self._mutate(op, author=author)
@@ -391,6 +524,7 @@ class ProjectsDatabase:
             project_before = mutations.find_project(ps, project_id)
             old_status = project_before.status.value
             src_col, old_idx, existing_task = mutations.find_task(project_before, task_id)
+            base_rev = existing_task.revision
             old_cid = src_col.id if src_col is not None else None
             old_completed = existing_task.completedAt
             dst_title = mutations.find_column(project_before, target_column_id).title
@@ -416,6 +550,13 @@ class ProjectsDatabase:
                     "index": old_idx,
                     "completedAt": old_completed,
                     "project_status": old_status,
+                },
+                "sync": {
+                    "operation": "task.move",
+                    "project_id": project.id,
+                    "target_id": str(task.id),
+                    "base_revision": base_rev,
+                    "payload": {"column": target_column_id, "before": before},
                 },
             }
         return self._mutate(op, author=author)
@@ -448,6 +589,11 @@ class ProjectsDatabase:
                         for t in archived
                     ],
                 },
+                "sync": {
+                    "operation": "task.archive",
+                    "project_id": project.id,
+                    "payload": {"task_ids": [t.id for t in archived]},
+                },
             }
         return self._mutate(op, author=author)
 
@@ -474,6 +620,12 @@ class ProjectsDatabase:
                     "task_id": task.id,
                     "archived_index": arch_idx,
                     "completedAt": old_completed,
+                },
+                "sync": {
+                    "operation": "task.restore",
+                    "project_id": project.id,
+                    "target_id": str(task.id),
+                    "payload": {},
                 },
             }
         return self._mutate(op, author=author)
@@ -553,7 +705,14 @@ class DatabaseRegistry:
         self.users_dir = self.data_dir / "users"
         self.trash_dir = self.data_dir / "deleted"
         self._databases: dict[str, ProjectsDatabase] = {}
+        self._mutation_callback: Optional[Callable[[str, dict], None]] = None
         self._lock = threading.Lock()
+
+    def set_mutation_callback(self, callback: Optional[Callable[[str, dict], None]]) -> None:
+        with self._lock:
+            self._mutation_callback = callback
+            for uid, db in self._databases.items():
+                db._on_mutation = (lambda meta, u=uid, cb=callback: cb(u, meta)) if callback is not None else None
 
     def user_dir(self, user_id: str) -> Path:
         # User ids are generated by the server (hex), but never trust them as path components.
@@ -565,9 +724,11 @@ class DatabaseRegistry:
         with self._lock:
             db = self._databases.get(user_id)
             if db is None:
+                cb = self._mutation_callback
                 db = ProjectsDatabase(
                     self.user_dir(user_id),
                     on_change=lambda uid=user_id: event_bus.publish(uid, "projects_changed"),
+                    on_mutation=(lambda meta, uid=user_id, fn=cb: fn(uid, meta)) if cb is not None else None,
                 )
                 db.load_from_disk()
                 self._databases[user_id] = db

@@ -2,11 +2,14 @@
   <app-header
     [currentProject]="currentProject"
     [syncState]="syncState"
+    [shadowSync]="shadowSync"
     [isDarkMode]="isDarkMode"
     (themeToggled)="themeToggled.emit()"
     (historyOpened)="historyOpened.emit()"
     (settingsOpened)="settingsOpened.emit()"
     (statusChanged)="statusChanged.emit($event)"
+    (shadowSyncTriggered)="shadowSyncTriggered.emit()"
+    (shadowConflictsOpened)="shadowConflictsOpened.emit()"
   ></app-header>
 
   <app-board

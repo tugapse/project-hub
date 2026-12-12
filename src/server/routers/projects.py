@@ -1,7 +1,10 @@
-from typing import List, Optional, Union
+import hashlib
+import json
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from ..entities.dto import (
     ArchiveTasksRequest,
@@ -21,6 +24,7 @@ from ..entities.dto import (
 from ..security import Principal, require_auth, user_database
 from ..services.database import DatabaseError, ProjectsDatabase
 from ..services.history import author_from_principal
+from ..services.idempotency import IdempotencyStore
 from ..services.mutations import ConflictError, NotFoundError, RevisionConflictError
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
@@ -73,11 +77,77 @@ def _set_etag(response: Response, revision: int) -> None:
     response.headers["ETag"] = f'"{revision}"'
 
 
+def _projects_etag(projects: List[Project]) -> str:
+    raw = json.dumps(
+        [p.model_dump(mode="json") for p in projects],
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return f'"{hashlib.sha256(raw).hexdigest()[:20]}"'
+
+
+def _etag_matches(if_none_match: Optional[str], etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = etag.strip().strip('"')
+    for token in if_none_match.split(","):
+        cleaned = token.strip()
+        if cleaned == "*":
+            return True
+        if cleaned.startswith("W/"):
+            cleaned = cleaned[2:].strip()
+        if cleaned.strip('"') == target:
+            return True
+    return False
+
+
+def _idempotency_store(database: ProjectsDatabase) -> Optional[IdempotencyStore]:
+    store = getattr(database, "idempotency", None)
+    return store if isinstance(store, IdempotencyStore) else None
+
+
+def _replay_cached(database: ProjectsDatabase, key: Optional[str]) -> Optional[Response]:
+    store = _idempotency_store(database)
+    if store is None or not key:
+        return None
+    cached = store.get(key)
+    if cached is None:
+        return None
+    status_code = int(cached["status_code"])
+    headers = cached.get("headers") or {}
+    if status_code == status.HTTP_204_NO_CONTENT:
+        return Response(status_code=status_code, headers=headers)
+    return JSONResponse(status_code=status_code, content=cached.get("body"), headers=headers)
+
+
+def _record_idempotency(
+    database: ProjectsDatabase,
+    key: Optional[str],
+    status_code: int,
+    body: Any,
+    headers: Optional[Dict[str, str]] = None,
+) -> None:
+    store = _idempotency_store(database)
+    if store is None or not key:
+        return
+    serialized = body.model_dump(mode="json") if isinstance(body, BaseModel) else body
+    store.put(key, status_code=status_code, body=serialized, headers=headers)
+
+
 # --- Projects ---
 
 @router.get("/projects", response_model=List[Project])
-def get_projects(database: ProjectsDatabase = Depends(user_database)):
-    return database.get_projects()
+def get_projects(
+    response: Response,
+    if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    database: ProjectsDatabase = Depends(user_database),
+):
+    projects = database.get_projects()
+    etag = _projects_etag(projects)
+    if _etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
+    response.headers["ETag"] = etag
+    return projects
 
 
 @router.get("/projects/{project_id}", response_model=Project)
@@ -93,23 +163,30 @@ def get_project(project_id: str, response: Response, database: ProjectsDatabase 
 def create_or_replace_projects(
     body: Union[ProjectCreate, List[Project]],
     response: Response,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
     """Creates a single project (object body) or bulk-replaces all projects (list body, deprecated)."""
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     author = author_from_principal(principal)
     if isinstance(body, list):
         response.headers["Deprecation"] = "true"
         res = _handle(lambda: database.save_to_disk(body, author=author))
         if isinstance(res, JSONResponse):
             return res
-        return {"status": "success", "count": len(database.get_projects())}
+        payload = {"status": "success", "count": len(database.get_projects())}
+        _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, payload, {"Deprecation": "true"})
+        return payload
 
     project = _handle(lambda: database.create_project(body, author=author))
     if isinstance(project, JSONResponse):
         return project
     response.status_code = status.HTTP_201_CREATED
     _set_etag(response, project.revision)
+    _record_idempotency(database, x_idempotency_key, status.HTTP_201_CREATED, project, {"ETag": f'"{project.revision}"'})
     return project
 
 
@@ -119,9 +196,13 @@ def patch_project(
     patch: ProjectPatch,
     response: Response,
     if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     expected = _parse_if_match(if_match)
     project = _handle(
         lambda: database.update_project(
@@ -131,6 +212,7 @@ def patch_project(
     if isinstance(project, JSONResponse):
         return project
     _set_etag(response, project.revision)
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, project, {"ETag": f'"{project.revision}"'})
     return project
 
 
@@ -138,9 +220,13 @@ def patch_project(
 def delete_project(
     project_id: str,
     if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     expected = _parse_if_match(if_match)
     res = _handle(
         lambda: database.delete_project(
@@ -149,6 +235,7 @@ def delete_project(
     )
     if isinstance(res, JSONResponse):
         return res
+    _record_idempotency(database, x_idempotency_key, status.HTTP_204_NO_CONTENT, None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -158,9 +245,13 @@ def move_project(
     body: ProjectMoveRequest,
     response: Response,
     if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     expected = _parse_if_match(if_match)
     project = _handle(
         lambda: database.move_project(
@@ -174,6 +265,7 @@ def move_project(
     if isinstance(project, JSONResponse):
         return project
     _set_etag(response, project.revision)
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, project, {"ETag": f'"{project.revision}"'})
     return project
 
 
@@ -183,10 +275,18 @@ def move_project(
 def create_column(
     project_id: str,
     body: ColumnCreate,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.create_column(project_id, body, author=author_from_principal(principal)))
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
+    col = _handle(lambda: database.create_column(project_id, body, author=author_from_principal(principal)))
+    if isinstance(col, JSONResponse):
+        return col
+    _record_idempotency(database, x_idempotency_key, status.HTTP_201_CREATED, col)
+    return col
 
 
 @router.patch("/projects/{project_id}/columns/{column_id}", response_model=Column)
@@ -194,24 +294,37 @@ def patch_column(
     project_id: str,
     column_id: str,
     patch: ColumnPatch,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
+    col = _handle(
         lambda: database.update_column(project_id, column_id, patch, author=author_from_principal(principal))
     )
+    if isinstance(col, JSONResponse):
+        return col
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, col)
+    return col
 
 
 @router.delete("/projects/{project_id}/columns/{column_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_column(
     project_id: str,
     column_id: str,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     res = _handle(lambda: database.delete_column(project_id, column_id, author=author_from_principal(principal)))
     if isinstance(res, JSONResponse):
         return res
+    _record_idempotency(database, x_idempotency_key, status.HTTP_204_NO_CONTENT, None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -220,12 +333,20 @@ def move_column(
     project_id: str,
     column_id: str,
     body: ColumnMoveRequest,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
+    col = _handle(
         lambda: database.move_column(project_id, column_id, before=body.before, author=author_from_principal(principal))
     )
+    if isinstance(col, JSONResponse):
+        return col
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, col)
+    return col
 
 
 # --- Tasks ---
@@ -240,9 +361,13 @@ def create_task(
     column_id: str,
     body: TaskCreate,
     response: Response,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     res = _handle(
         lambda: database.create_task(project_id, column_id, body, author=author_from_principal(principal))
     )
@@ -251,6 +376,13 @@ def create_task(
     project, task = res
     response.headers["X-Project-Status"] = project.status.value
     _set_etag(response, task.revision)
+    _record_idempotency(
+        database,
+        x_idempotency_key,
+        status.HTTP_201_CREATED,
+        task,
+        {"X-Project-Status": project.status.value, "ETag": f'"{task.revision}"'},
+    )
     return task
 
 
@@ -261,9 +393,13 @@ def patch_task(
     patch: TaskPatch,
     response: Response,
     if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     expected = _parse_if_match(if_match)
     task = _handle(
         lambda: database.update_task(
@@ -273,6 +409,7 @@ def patch_task(
     if isinstance(task, JSONResponse):
         return task
     _set_etag(response, task.revision)
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, task, {"ETag": f'"{task.revision}"'})
     return task
 
 
@@ -281,9 +418,13 @@ def delete_task(
     project_id: str,
     task_id: int,
     if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     expected = _parse_if_match(if_match)
     res = _handle(
         lambda: database.delete_task(
@@ -292,6 +433,7 @@ def delete_task(
     )
     if isinstance(res, JSONResponse):
         return res
+    _record_idempotency(database, x_idempotency_key, status.HTTP_204_NO_CONTENT, None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -302,9 +444,13 @@ def move_task(
     body: TaskMoveRequest,
     response: Response,
     if_match: Optional[str] = Header(default=None, alias="If-Match"),
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     expected = _parse_if_match(if_match)
     res = _handle(
         lambda: database.move_task(
@@ -321,6 +467,13 @@ def move_task(
     project, task = res
     response.headers["X-Project-Status"] = project.status.value
     _set_etag(response, task.revision)
+    _record_idempotency(
+        database,
+        x_idempotency_key,
+        status.HTTP_200_OK,
+        task,
+        {"X-Project-Status": project.status.value, "ETag": f'"{task.revision}"'},
+    )
     return task
 
 
@@ -329,9 +482,13 @@ def archive_tasks(
     project_id: str,
     body: ArchiveTasksRequest,
     response: Response,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     res = _handle(
         lambda: database.archive_tasks(
             project_id,
@@ -344,6 +501,7 @@ def archive_tasks(
         return res
     project, _ = res
     _set_etag(response, project.revision)
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, project, {"ETag": f'"{project.revision}"'})
     return project
 
 
@@ -352,9 +510,13 @@ def restore_task(
     project_id: str,
     task_id: int,
     response: Response,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    cached = _replay_cached(database, x_idempotency_key)
+    if cached is not None:
+        return cached
     res = _handle(
         lambda: database.restore_task(project_id, task_id, author=author_from_principal(principal))
     )
@@ -362,4 +524,5 @@ def restore_task(
         return res
     _, task = res
     _set_etag(response, task.revision)
+    _record_idempotency(database, x_idempotency_key, status.HTTP_200_OK, task, {"ETag": f'"{task.revision}"'})
     return task

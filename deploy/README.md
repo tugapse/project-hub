@@ -69,3 +69,29 @@ sudo mv /opt/project-hub-data /opt/project-hub-data.old
 sudo tar -xzf /opt/project-hub-backups/project-hub-data-<date>.tar.gz -C /opt
 sudo systemctl start project-hub
 ```
+
+## Local Shadow Mode (offline-first workstation)
+
+Run a local Shadow instance on your laptop/desktop so you can keep working offline or outside your home network, and automatically sync back to the Main server (e.g., Raspberry Pi) whenever it becomes reachable.
+
+```bash
+./deploy/install-shadow.sh
+project-hub-shadow users add <username>
+project-hub-shadow sync link http://<main-host>/hub
+systemctl --user restart project-hub-shadow
+```
+
+- Runs as a rootless `systemd --user` service (`project-hub-shadow.service`) on `http://127.0.0.1:9998` with data stored in `~/.local/share/project-hub-shadow`.
+- While online, local edits push immediately and remote changes pull in real time via SSE.
+- While offline, edits are queued in an outbox and the header displays `Offline · N pending`.
+- On reconnect, non-overlapping edits to the same task auto-merge by field; only genuine same-field conflicts appear in the header for manual resolution.
+- You can also point CLI clients like `phub` to `http://127.0.0.1:9998` so they work offline too.
+
+Day-to-day Shadow commands:
+
+```bash
+project-hub-shadow sync status
+project-hub-shadow sync now
+project-hub-shadow sync unlink
+journalctl --user -u project-hub-shadow -f
+```

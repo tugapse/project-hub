@@ -31,6 +31,13 @@ header {
   margin: 0;
 }
 
+.status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .status-pill {
   display: flex;
   align-items: center;
@@ -41,6 +48,61 @@ header {
   border-radius: 20px;
   background: rgba(128, 128, 128, 0.08);
   color: var(--color-text-muted);
+}
+
+.shadow-pill {
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.shadow-pill:hover {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.shadow-pill.shadow-synced .dot {
+  background: var(--color-success);
+  box-shadow: 0 0 10px var(--color-success);
+}
+
+.shadow-pill.shadow-syncing .dot {
+  animation: pulse 1.5s infinite;
+}
+
+.shadow-pill.shadow-offline {
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+}
+
+.shadow-pill.shadow-offline .dot {
+  background: var(--color-warning);
+  box-shadow: 0 0 10px var(--color-warning);
+}
+
+.shadow-pill.shadow-conflict,
+.shadow-pill.shadow-error {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+.shadow-pill.shadow-conflict .dot,
+.shadow-pill.shadow-error .dot {
+  background: var(--color-danger);
+  box-shadow: 0 0 10px var(--color-danger);
+}
+
+.conflict-pill-btn {
+  padding: 4px 10px;
+  border-radius: 20px;
+  border: 1px solid var(--color-danger);
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.conflict-pill-btn:hover {
+  opacity: 0.9;
 }
 
 .dot {

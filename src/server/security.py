@@ -8,12 +8,15 @@ from fastapi import Depends, HTTPException, Request, status
 
 from .services.auth import AuthStore, TokenRecord, UserRecord
 from .services.database import DatabaseRegistry, ProjectsDatabase
+from .services.sync import SyncManager
 
 SESSION_COOKIE = "ph_session"
 COOKIE_SECURE = os.getenv("PROJECT_HUB_COOKIE_SECURE", "0").lower() in ("1", "true", "yes")
 
 auth_store = AuthStore()
 databases = DatabaseRegistry()
+sync_manager = SyncManager(databases)
+databases.set_mutation_callback(sync_manager.record_mutation)
 
 
 @dataclass(frozen=True)

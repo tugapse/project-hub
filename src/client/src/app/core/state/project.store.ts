@@ -3,11 +3,12 @@ import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angu
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subject, catchError, concatMap, map, of } from 'rxjs';
 
-import { Column, DONE_COLUMN_ID, Project, ProjectStatus, SyncState, Task } from '../models';
+import { Column, DONE_COLUMN_ID, Project, ProjectStatus, ShadowSyncState, SyncState, Task } from '../models';
 import { ApiService, TaskPatchPayload } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { archiveDoneTasksNow, restoreArchivedTask } from './done-tasks';
 import { SettingsStore } from './settings.store';
+import { SyncStore } from './sync.store';
 
 /** Prefix of the localStorage key that remembers each user's last opened project. */
 const LAST_PROJECT_KEY = 'last-project-id';
@@ -46,6 +47,7 @@ export class ProjectStore {
   private api = inject(ApiService);
   private auth = inject(AuthService);
   private settings = inject(SettingsStore);
+  private shadowSync = inject(SyncStore);
 
   readonly projects = signal<Project[]>([]);
   readonly currentProject = signal<Project | null>(null);
@@ -175,6 +177,14 @@ export class ProjectStore {
     source.addEventListener('projects_changed', () => {
       if (this.refreshDebounce) clearTimeout(this.refreshDebounce);
       this.refreshDebounce = setTimeout(() => this.refresh(), 150);
+    });
+    source.addEventListener('sync_status_changed', (ev: MessageEvent) => {
+      try {
+        const snap = JSON.parse(ev.data) as ShadowSyncState;
+        this.shadowSync.applyStatusEvent(snap);
+      } catch {
+        this.shadowSync.refresh();
+      }
     });
     this.eventSource = source;
   }
