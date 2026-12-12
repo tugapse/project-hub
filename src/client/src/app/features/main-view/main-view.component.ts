@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { HeaderComponent } from '../header/header.component';
-import { BoardComponent } from '../board/board.component';
+import { BoardComponent, TaskMoveEvent } from '../board/board.component';
 import { Column, Project, ProjectStatus, SyncState, Task } from '../../core/models';
 
 @Component({
@@ -15,12 +15,13 @@ export class MainViewComponent {
   @Input() syncState: SyncState = 'synced';
   @Input() isDarkMode = false;
 
-  /** Tasks were added or moved on the board. */
-  @Output() boardChanged = new EventEmitter<void>();
+  @Output() taskAdded = new EventEmitter<{ column: Column; content: string }>();
+  @Output() taskMoved = new EventEmitter<TaskMoveEvent>();
   @Output() statusChanged = new EventEmitter<ProjectStatus>();
   @Output() taskOpened = new EventEmitter<Task>();
   @Output() taskDeleted = new EventEmitter<{ column: Column; task: Task }>();
   @Output() themeToggled = new EventEmitter<void>();
+  @Output() historyOpened = new EventEmitter<void>();
   @Output() settingsOpened = new EventEmitter<void>();
   @Output() taskRestored = new EventEmitter<Task>();
   @Output() tasksArchived = new EventEmitter<Task[]>();

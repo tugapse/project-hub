@@ -19,18 +19,22 @@
         <app-sidebar [isCollapsed]="isSidebarCollapsed()" [projects]="store.projects()"
           [currentProject]="store.currentProject()" (projectSelected)="store.select($event)"
           (projectAdded)="store.add($event)" (projectDeleted)="store.delete($event)"
-          (projectUpdated)="store.save()"
+          (projectRenamed)="store.rename($event.project, $event.name)"
+          (projectMoved)="store.moveProject($event.project, $event.beforeId, $event.status)"
           (projectStatusChanged)="store.setStatus($event.project, $event.status)"></app-sidebar>
 
         @if (store.currentProject(); as project) {
           <app-main-view class="main-content" [currentProject]="project" [syncState]="store.syncState()"
             [isDarkMode]="theme.isDarkMode()" (themeToggled)="settings.toggleTheme()"
+            (historyOpened)="showHistory.set(true)"
             (settingsOpened)="showSettings.set(true)"
             (taskRestored)="store.restoreTask(project, $event)"
-            (tasksArchived)="store.archiveTasks(project, $event)" (boardChanged)="store.boardChanged()"
+            (tasksArchived)="store.archiveTasks(project, $event)"
+            (taskAdded)="store.addTask(project, $event.column, $event.content)"
+            (taskMoved)="store.moveTask(project, $event.task, $event.targetColumnId, $event.beforeTaskId)"
             (statusChanged)="store.setStatus(project, $event)"
             (taskOpened)="openTask($event)"
-            (taskDeleted)="store.deleteTask($event.column, $event.task)"></app-main-view>
+            (taskDeleted)="store.deleteTask(project, $event.task)"></app-main-view>
         }
 
         <task-modal [showPopup]="editingTask() !== null" [editingTask]="editingTask()"
@@ -41,9 +45,17 @@
           <app-settings-modal [settings]="settings.settings()" (saved)="settings.update($event); showSettings.set(false)"
             (closed)="showSettings.set(false)"></app-settings-modal>
         }
+
+        @if (showHistory()) {
+          <app-history-modal (projectsRestored)="store.replaceAll($event)"
+            (closed)="showHistory.set(false)"></app-history-modal>
+        }
       </div>
     }
   }
 }
 
 <app-confirm-dialog></app-confirm-dialog>
+@if (store.conflict(); as conflict) {
+  <app-conflict-modal [conflict]="conflict"></app-conflict-modal>
+}

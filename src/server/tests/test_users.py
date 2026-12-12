@@ -25,7 +25,7 @@ def test_each_user_sees_only_their_projects(logged_in, other_user, data_dir):
 
     admin = main.auth_store.find_user(USERNAME)
     files = sorted(f.name for f in (data_dir / "users" / admin.id).iterdir())
-    assert files == ["projects.json", "projects_archived.json"]
+    assert files == ["history", "projects.json", "projects_archived.json"]
 
 
 def test_me_reports_the_logged_in_user(logged_in, other_user):

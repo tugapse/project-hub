@@ -21,6 +21,9 @@ from .entities.dto import (
     Project,
     UserSettings,
 )
+from .routers.events import router as events_router
+from .routers.history import router as history_router
+from .routers.projects import router as projects_router
 from .security import (
     COOKIE_SECURE,
     SESSION_COOKIE,
@@ -191,20 +194,6 @@ def device_approve(body: DeviceApproveRequest, principal: Principal = Depends(re
 api = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
 
 
-@api.get("/projects", response_model=List[Project])
-def get_projects(database: ProjectsDatabase = Depends(user_database)):
-    return database.get_projects()
-
-
-@api.post("/projects")
-def update_projects(incoming_projects: List[Project], database: ProjectsDatabase = Depends(user_database)):
-    try:
-        database.save_to_disk(incoming_projects)
-    except DatabaseError as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
-    return {"status": "success", "count": len(database.get_projects())}
-
-
 @api.get("/settings", response_model=UserSettings)
 def get_settings(database: ProjectsDatabase = Depends(user_database)):
     return database.get_settings()
@@ -220,6 +209,9 @@ def update_settings(settings: UserSettings, database: ProjectsDatabase = Depends
 
 app.include_router(public)
 app.include_router(auth)
+app.include_router(projects_router)
+app.include_router(history_router)
+app.include_router(events_router)
 app.include_router(api)
 
 if FRONTEND_BUILD_DIR.is_dir():

@@ -10,7 +10,7 @@
   box-sizing: border-box;
   transition: transform 0.3s ease-in-out; /* Animate the transform property */
   overflow-x: hidden;
-  z-index: 1000; /* Ensure sidebar is on top, but below the toggle button */
+  z-index: 100; /* Below modal backdrops (1000+) and the toggle button (101) */
 }
 
 :host(.collapsed) {

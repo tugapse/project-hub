@@ -23,6 +23,8 @@ class Task(BaseModel):
     notes: Optional[str] = ""
     # ISO 8601 time the task entered the "done" column; set and cleared by the client.
     completedAt: Optional[str] = None
+    # Monotonic revision number incremented on every task edit/move.
+    revision: int = 1
 
 class Column(BaseModel):
     id: str
@@ -36,6 +38,73 @@ class Project(BaseModel):
     status:ProjectStatus = ProjectStatus.ACTIVE
     # Done tasks moved off the board after `UserSettings.archiveDoneAfterDays`.
     archivedTasks: List[Task] = []
+    # Monotonic revision number incremented on project metadata/column changes.
+    revision: int = 1
+
+
+# --- Granular API Requests ---
+
+class ProjectCreate(BaseModel):
+    name: str = Field(..., min_length=1)
+    id: Optional[str] = None
+    status: ProjectStatus = ProjectStatus.NOT_STARTED
+    columns: Optional[List[Column]] = None
+
+
+class ProjectPatch(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1)
+    status: Optional[ProjectStatus] = None
+
+
+class ProjectMoveRequest(BaseModel):
+    before: Optional[str] = None
+    status: Optional[ProjectStatus] = None
+
+
+class ColumnCreate(BaseModel):
+    title: str = Field(..., min_length=1)
+    id: Optional[str] = None
+
+
+class ColumnPatch(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1)
+
+
+class ColumnMoveRequest(BaseModel):
+    before: Optional[str] = None
+
+
+class TaskCreate(BaseModel):
+    content: str = Field(..., min_length=1)
+    id: Optional[int] = None
+    description: str = ""
+    color: str = "#475569"
+    icon: str = "📄"
+    checklistTitle: str = ""
+    checklist: List[ChecklistItem] = Field(default_factory=list)
+    notes: str = ""
+    completedAt: Optional[str] = None
+
+
+class TaskPatch(BaseModel):
+    content: Optional[str] = Field(default=None, min_length=1)
+    description: Optional[str] = None
+    color: Optional[str] = None
+    icon: Optional[str] = None
+    checklistTitle: Optional[str] = None
+    checklist: Optional[List[ChecklistItem]] = None
+    notes: Optional[str] = None
+    completedAt: Optional[str] = None
+
+
+class TaskMoveRequest(BaseModel):
+    column: str
+    before: Optional[int] = None
+
+
+class ArchiveTasksRequest(BaseModel):
+    task_ids: Optional[List[int]] = None
+    older_than_days: Optional[int] = Field(default=None, ge=0, le=3650)
 
 
 # --- Settings ---

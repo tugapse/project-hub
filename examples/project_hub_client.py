@@ -30,7 +30,14 @@ class ApiError(Exception):
         self.body = body
 
 
-def request(base_url: str, method: str, path: str, body=None, token: str | None = None):
+def request(
+    base_url: str,
+    method: str,
+    path: str,
+    body=None,
+    token: str | None = None,
+    if_match: int | None = None,
+):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(base_url.rstrip("/") + path, data=data, method=method)
     req.add_header("Accept", "application/json")
@@ -38,6 +45,8 @@ def request(base_url: str, method: str, path: str, body=None, token: str | None 
         req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    if if_match is not None:
+        req.add_header("If-Match", f'"{if_match}"')
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             raw = resp.read()
@@ -103,10 +112,87 @@ def get_projects(base_url: str, token: str) -> list[dict]:
     return request(base_url, "GET", "/api/projects", token=token)
 
 
+def create_project(base_url: str, token: str, name: str) -> dict:
+    return request(base_url, "POST", "/api/projects", {"name": name}, token=token)
+
+
+def add_task(base_url: str, token: str, project_id: str, column_id: str, content: str) -> dict:
+    return request(
+        base_url,
+        "POST",
+        f"/api/projects/{project_id}/columns/{column_id}/tasks",
+        {"content": content},
+        token=token,
+    )
+
+
+def move_task(
+    base_url: str,
+    token: str,
+    project_id: str,
+    task_id: int,
+    column_id: str,
+    before: int | None = None,
+    revision: int | None = None,
+) -> dict:
+    return request(
+        base_url,
+        "POST",
+        f"/api/projects/{project_id}/tasks/{task_id}/move",
+        {"column": column_id, "before": before},
+        token=token,
+        if_match=revision,
+    )
+
+
+def update_task(
+    base_url: str,
+    token: str,
+    project_id: str,
+    task_id: int,
+    patch: dict,
+    revision: int | None = None,
+) -> dict:
+    return request(
+        base_url,
+        "PATCH",
+        f"/api/projects/{project_id}/tasks/{task_id}",
+        patch,
+        token=token,
+        if_match=revision,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default=os.getenv("PROJECT_HUB_URL", "http://localhost:9998/"))
-    parser.add_argument("command", choices=["login", "projects", "logout"])
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("login")
+    sub.add_parser("logout")
+    sub.add_parser("projects")
+
+    p_create = sub.add_parser("create-project")
+    p_create.add_argument("name")
+
+    p_add = sub.add_parser("add-task")
+    p_add.add_argument("project_id")
+    p_add.add_argument("content")
+    p_add.add_argument("--column", default="todo")
+
+    p_move = sub.add_parser("move-task")
+    p_move.add_argument("project_id")
+    p_move.add_argument("task_id", type=int)
+    p_move.add_argument("column")
+    p_move.add_argument("--before", type=int, default=None)
+    p_move.add_argument("--revision", type=int, default=None)
+
+    p_update = sub.add_parser("update-task")
+    p_update.add_argument("project_id")
+    p_update.add_argument("task_id", type=int)
+    p_update.add_argument("--content", default=None)
+    p_update.add_argument("--description", default=None)
+    p_update.add_argument("--revision", type=int, default=None)
+
     args = parser.parse_args()
 
     if args.command == "login":
@@ -117,15 +203,31 @@ def main():
         TOKEN_FILE.unlink(missing_ok=True)
         print("Token removed locally. Revoke it on the server with: python -m server tokens revoke <id>")
     else:
+        token = load_token()
         try:
-            projects = get_projects(args.url, load_token())
+            if args.command == "projects":
+                for p in get_projects(args.url, token):
+                    tasks = sum(len(c["tasks"]) for c in p["columns"])
+                    print(f"- {p['name']} (id={p['id']}) [{p['status']}] ({tasks} tasks)")
+            elif args.command == "create-project":
+                p = create_project(args.url, token, args.name)
+                print(f"Created project {p['name']} (id={p['id']})")
+            elif args.command == "add-task":
+                t = add_task(args.url, token, args.project_id, args.column, args.content)
+                print(f"Created task {t['id']}: {t['content']}")
+            elif args.command == "move-task":
+                t = move_task(args.url, token, args.project_id, args.task_id, args.column, args.before, args.revision)
+                print(f"Moved task {t['id']} to {args.column} (rev {t.get('revision')})")
+            elif args.command == "update-task":
+                patch = {k: v for k, v in {"content": args.content, "description": args.description}.items() if v is not None}
+                t = update_task(args.url, token, args.project_id, args.task_id, patch, args.revision)
+                print(f"Updated task {t['id']} (rev {t.get('revision')})")
         except ApiError as e:
             if e.status == 401:
                 sys.exit("❌ Token invalid or revoked. Run login again.")
+            if e.status == 409 and isinstance(e.body, dict) and e.body.get("code") == "revision_conflict":
+                sys.exit(f"❌ Conflict: {e.body.get('detail')} (current value: {e.body.get('current')})")
             raise
-        for p in projects:
-            tasks = sum(len(c["tasks"]) for c in p["columns"])
-            print(f"- {p['name']} [{p['status']}] ({tasks} tasks)")
 
 
 if __name__ == "__main__":
