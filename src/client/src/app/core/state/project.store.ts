@@ -56,6 +56,8 @@ export class ProjectStore {
 
   private mutations$ = new Subject<PendingMutation>();
   private inFlight = 0;
+  private eventSource: EventSource | null = null;
+  private refreshDebounce: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -67,6 +69,16 @@ export class ProjectStore {
         untracked(() => this.archiveDoneTasks());
       }
     });
+
+    // Keep an SSE connection open while authenticated so changes from other tabs/tools appear immediately.
+    effect(() => {
+      if (this.auth.status() === 'authenticated') {
+        untracked(() => this.connectEvents());
+      } else {
+        untracked(() => this.disconnectEvents());
+      }
+    });
+
     const archiveTimer = setInterval(() => this.archiveDoneTasks(), ARCHIVE_CHECK_MS);
     const refreshTimer = setInterval(() => this.refresh(), REFRESH_INTERVAL_MS);
 
@@ -82,6 +94,7 @@ export class ProjectStore {
       clearInterval(refreshTimer);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
+      this.disconnectEvents();
     });
 
     this.mutations$
@@ -154,6 +167,27 @@ export class ProjectStore {
         // Silent background refresh ignores transient errors.
       },
     });
+  }
+
+  private connectEvents() {
+    if (this.eventSource || typeof EventSource === 'undefined') return;
+    const source = new EventSource('api/events');
+    source.addEventListener('projects_changed', () => {
+      if (this.refreshDebounce) clearTimeout(this.refreshDebounce);
+      this.refreshDebounce = setTimeout(() => this.refresh(), 150);
+    });
+    this.eventSource = source;
+  }
+
+  private disconnectEvents() {
+    if (this.refreshDebounce) {
+      clearTimeout(this.refreshDebounce);
+      this.refreshDebounce = null;
+    }
+    if (this.eventSource) {
+      this.eventSource.close();
+      this.eventSource = null;
+    }
   }
 
   // --- Projects ---
