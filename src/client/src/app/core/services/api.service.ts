@@ -77,19 +77,25 @@ export class ApiService {
       .pipe(map((p) => this.normalizeProject(p)));
   }
 
-  updateProject(projectId: string, patch: ProjectPatchPayload): Observable<Project> {
+  updateProject(projectId: string, patch: ProjectPatchPayload, revision?: number): Observable<Project> {
     return this.http
-      .patch<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}`, patch)
+      .patch<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}`, patch, {
+        headers: this.ifMatchHeaders(revision),
+      })
       .pipe(map((p) => this.normalizeProject(p)));
   }
 
-  deleteProject(projectId: string): Observable<void> {
-    return this.http.delete<void>(`${this.API_URL}/${encodeURIComponent(projectId)}`);
+  deleteProject(projectId: string, revision?: number): Observable<void> {
+    return this.http.delete<void>(`${this.API_URL}/${encodeURIComponent(projectId)}`, {
+      headers: this.ifMatchHeaders(revision),
+    });
   }
 
-  moveProject(projectId: string, payload: ProjectMovePayload): Observable<Project> {
+  moveProject(projectId: string, payload: ProjectMovePayload, revision?: number): Observable<Project> {
     return this.http
-      .post<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}/move`, payload)
+      .post<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}/move`, payload, {
+        headers: this.ifMatchHeaders(revision),
+      })
       .pipe(map((p) => this.normalizeProject(p)));
   }
 
@@ -105,14 +111,18 @@ export class ApiService {
       .pipe(map((res) => this.toTaskMoveResult(res)));
   }
 
-  updateTask(projectId: string, taskId: number, patch: TaskPatchPayload): Observable<Task> {
+  updateTask(projectId: string, taskId: number, patch: TaskPatchPayload, revision?: number): Observable<Task> {
     return this.http
-      .patch<Task>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}`, patch)
+      .patch<Task>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}`, patch, {
+        headers: this.ifMatchHeaders(revision),
+      })
       .pipe(map((t) => this.normalizeTask(t)));
   }
 
-  deleteTask(projectId: string, taskId: number): Observable<void> {
-    return this.http.delete<void>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}`);
+  deleteTask(projectId: string, taskId: number, revision?: number): Observable<void> {
+    return this.http.delete<void>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}`, {
+      headers: this.ifMatchHeaders(revision),
+    });
   }
 
   moveTask(
@@ -120,12 +130,13 @@ export class ApiService {
     taskId: number,
     column: string,
     before: number | null,
+    revision?: number,
   ): Observable<TaskMoveResult> {
     return this.http
       .post<Task>(
         `${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}/move`,
         { column, before },
-        { observe: 'response' },
+        { observe: 'response', headers: this.ifMatchHeaders(revision) },
       )
       .pipe(map((res) => this.toTaskMoveResult(res)));
   }
@@ -189,6 +200,10 @@ export class ApiService {
   }
 
   // --- Helpers ---
+
+  private ifMatchHeaders(revision?: number): Record<string, string> {
+    return revision !== undefined ? { 'If-Match': `"${revision}"` } : {};
+  }
 
   private toTaskMoveResult(res: HttpResponse<Task>): TaskMoveResult {
     const statusHeader = res.headers.get('X-Project-Status') as ProjectStatus | null;

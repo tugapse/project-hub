@@ -95,9 +95,42 @@ describe('ProjectStore', () => {
 
     const req = http.expectOne(`api/projects/${project.id}`);
     expect(req.request.method).toBe('PATCH');
+    expect(req.request.headers.get('If-Match')).toBe('"1"');
     req.flush({ detail: 'Server error' }, { status: 500, statusText: 'Server Error' });
 
     expect(store.currentProject()!.name).toBe('Initial');
     expect(store.syncState()).toBe('error');
+  });
+
+  it('surfaces a conflict modal on 409 revision_conflict and supports keepServer / retryForce', () => {
+    const project = addProject('Board');
+    store.addTask(project, project.columns[0], 'Draft');
+    const task = project.columns[0].tasks[0];
+    http.expectOne(`api/projects/${project.id}/columns/todo/tasks`).flush({ ...task, revision: 1 });
+
+    // Edit task -> sends If-Match: "1"
+    store.updateTask({ ...task, content: 'Local Edit' });
+    const req = http.expectOne(`api/projects/${project.id}/tasks/${task.id}`);
+    expect(req.request.headers.get('If-Match')).toBe('"1"');
+
+    // Server returns 409 with newer version (revision 2)
+    const serverTask = { ...task, content: 'Remote Edit', revision: 2 };
+    req.flush(
+      { detail: 'Revision conflict', code: 'revision_conflict', expected: 1, actual: 2, current: serverTask },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    // Local view updated to serverTask, and conflict prompt is shown
+    expect(store.currentProject()!.columns[0].tasks[0].content).toBe('Remote Edit');
+    expect(store.conflict()).not.toBeNull();
+
+    // User chooses "Overwrite with mine" -> retries unconditionally (no If-Match)
+    store.conflict()!.retryForce();
+    expect(store.conflict()).toBeNull();
+    const retry = http.expectOne(`api/projects/${project.id}/tasks/${task.id}`);
+    expect(retry.request.headers.has('If-Match')).toBeFalse();
+    expect(retry.request.body).toEqual({ content: 'Local Edit' });
+    retry.flush({ ...task, content: 'Local Edit', revision: 3 });
+    expect(store.currentProject()!.columns[0].tasks[0].revision).toBe(3);
   });
 });

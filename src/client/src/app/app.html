@@ -56,3 +56,6 @@
 }
 
 <app-confirm-dialog></app-confirm-dialog>
+@if (store.conflict(); as conflict) {
+  <app-conflict-modal [conflict]="conflict"></app-conflict-modal>
+}

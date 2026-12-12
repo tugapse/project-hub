@@ -20,6 +20,8 @@ export interface Task {
   notes: string;
   /** ISO time the task entered the done column; null while it is not done. */
   completedAt?: string | null;
+  /** Monotonic revision number managed by the server for concurrency checks. */
+  revision?: number;
 }
 
 export interface Column {
@@ -35,6 +37,8 @@ export interface Project {
   status: ProjectStatus;
   /** Done tasks moved off the board after `UserSettings.archiveDoneAfterDays`. */
   archivedTasks: Task[];
+  /** Monotonic revision number managed by the server for concurrency checks. */
+  revision?: number;
 }
 
 /** Id of the column whose tasks count as done (and get archived). */
