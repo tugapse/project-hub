@@ -1,15 +1,36 @@
-<div class="board-scroll" *ngIf="currentProject">
-  <div class="board" cdkDropListGroup>
-    <app-column
-      *ngFor="let column of currentProject.columns"
-      [column]="column"
-      [archivedTasks]="column.id === 'done' ? currentProject.archivedTasks : null"
-      (taskRestored)="taskRestored.emit($event)"
-      (tasksArchived)="tasksArchived.emit($event)"
-      (cdkDropListDropped)="drop($event, column)"
-      (taskOpened)="openTaskPopup($event)"
-      (taskAdded)="taskAdded.emit($event)"
-      (taskDeleted)="deleteTask($event)">
-    </app-column>
+@if (currentProject) {
+  <nav class="mobile-column-tabs" role="tablist" aria-label="Board columns">
+    @for (column of currentProject.columns; track column.id) {
+      <button
+        type="button"
+        role="tab"
+        class="mobile-tab"
+        [attr.data-col]="column.id"
+        [class.active]="column.id === activeColumnId"
+        [attr.aria-selected]="column.id === activeColumnId"
+        (click)="selectColumn(column.id)"
+      >
+        <span class="tab-dot"></span>
+        <span class="tab-title">{{ column.title }}</span>
+        <span class="tab-count">{{ column.tasks.length }}</span>
+      </button>
+    }
+  </nav>
+
+  <div class="board-scroll">
+    <div class="board" cdkDropListGroup>
+      <app-column
+        *ngFor="let column of currentProject.columns"
+        [class.mobile-hidden]="column.id !== activeColumnId"
+        [column]="column"
+        [archivedTasks]="column.id === 'done' ? currentProject.archivedTasks : null"
+        (taskRestored)="taskRestored.emit($event)"
+        (tasksArchived)="tasksArchived.emit($event)"
+        (cdkDropListDropped)="drop($event, column)"
+        (taskOpened)="openTaskPopup($event)"
+        (taskAdded)="taskAdded.emit($event)"
+        (taskDeleted)="deleteTask($event)">
+      </app-column>
+    </div>
   </div>
-</div>
+}
