@@ -18,6 +18,7 @@ export class HeaderComponent {
   @Input() syncState: SyncState | null = null;
   @Input() isDarkMode = false;
   @Output() themeToggled = new EventEmitter<void>();
+  @Output() historyOpened = new EventEmitter<void>();
   @Output() settingsOpened = new EventEmitter<void>();
   @Output() statusChanged = new EventEmitter<ProjectStatus>();
 

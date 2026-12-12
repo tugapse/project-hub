@@ -109,6 +109,16 @@ export class ProjectStore {
     }
   }
 
+  /** Replaces all projects in memory (used after history undo/restore or refresh). */
+  replaceAll(projects: Project[]) {
+    const currentId = this.currentProject()?.id ?? null;
+    this.projects.set(projects);
+    const nextCurrent = currentId
+      ? projects.find((p) => p.id === currentId) ?? projects[0] ?? null
+      : projects[0] ?? null;
+    this.currentProject.set(nextCurrent);
+  }
+
   add(name: string) {
     name = name.trim();
     if (!name) return;

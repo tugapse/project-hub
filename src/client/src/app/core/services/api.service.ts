@@ -1,7 +1,15 @@
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
-import { Column, Project, ProjectStatus, Task, UserSettings } from '../models';
+import {
+  Column,
+  HistoryListResponse,
+  HistoryRestoreResponse,
+  Project,
+  ProjectStatus,
+  Task,
+  UserSettings,
+} from '../models';
 
 export interface ProjectCreatePayload {
   id?: string;
@@ -47,6 +55,7 @@ export class ApiService {
   // In dev, `ng serve` proxies /api to the Python server (see proxy.conf.json).
   private readonly API_URL = 'api/projects';
   private readonly SETTINGS_URL = 'api/settings';
+  private readonly HISTORY_URL = 'api/history';
 
   // --- Projects ---
 
@@ -134,6 +143,39 @@ export class ApiService {
     return this.http
       .post<Task>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}/restore`, {})
       .pipe(map((t) => this.normalizeTask(t)));
+  }
+
+  // --- History ---
+
+  fetchHistory(limit = 50, projectId?: string): Observable<HistoryListResponse> {
+    const params: string[] = [`limit=${limit}`];
+    if (projectId) params.push(`project_id=${encodeURIComponent(projectId)}`);
+    return this.http.get<HistoryListResponse>(`${this.HISTORY_URL}?${params.join('&')}`);
+  }
+
+  undoHistoryOperation(opId: string): Observable<HistoryRestoreResponse> {
+    return this.http
+      .post<HistoryRestoreResponse>(`${this.HISTORY_URL}/operations/${encodeURIComponent(opId)}/undo`, {})
+      .pipe(
+        map((res) => ({
+          ...res,
+          projects: res.projects.map((p) => this.normalizeProject(p)),
+        })),
+      );
+  }
+
+  restoreHistorySnapshot(snapshotId: string): Observable<HistoryRestoreResponse> {
+    return this.http
+      .post<HistoryRestoreResponse>(
+        `${this.HISTORY_URL}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
+        {},
+      )
+      .pipe(
+        map((res) => ({
+          ...res,
+          projects: res.projects.map((p) => this.normalizeProject(p)),
+        })),
+      );
   }
 
   // --- Settings ---

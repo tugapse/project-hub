@@ -242,6 +242,16 @@ No auth. Returns `200 {"status": "ok"}`. Use it for connectivity checks.
 
 Passing a JSON **array** (`Project[]`) to `POST api/projects` replaces the user's entire project list. This mode is **deprecated** (the response includes `Deprecation: true`), kept only for import/restore and legacy clients, and will be removed in a future release. Use the granular endpoints above for all normal edits.
 
+### History & Snapshots
+
+Every mutation is appended to a per-user operation log (`data/users/<user>/history/operations.jsonl`) with author (browser session or API token name), timestamp, operation name, summary, and previous state. A daily snapshot is automatically saved once per UTC day (`snapshots/YYYY-MM-DD.json`). Retention defaults to 30 days for operations (`PROJECT_HUB_HISTORY_OP_DAYS`) and 90 days for snapshots (`PROJECT_HUB_HISTORY_SNAPSHOT_DAYS`).
+
+| Method & path | Query / Body | Response | Notes |
+| --- | --- | --- | --- |
+| `GET api/history` | `?limit=50&project_id=...` | `200 { operations, snapshots }` | Lists recent operations (newest first) and available daily snapshots. |
+| `POST api/history/operations/{op_id}/undo` | `{}` | `200 { status, entry, projects }` | Reverts a single operation and records a `history.undo` entry. |
+| `POST api/history/snapshots/{snapshot_id}/restore` | `{}` | `200 { status, entry, projects }` | Restores all projects from a daily snapshot and records a `history.restore` entry (which can itself be undone). |
+
 ### `GET api/settings`
 
 Returns the user's settings:
