@@ -190,19 +190,14 @@ Older projects may differ, so always find columns by `id` or `title` at runtime 
 ]
 ```
 
-### Status rules (applied by the web app, not the server)
+### Status & archive rules (applied by the server)
 
-The server stores whatever `status` it receives. To behave like the UI:
+When you use the granular endpoints (§4), the server enforces these rules automatically:
 
-- New projects start as `not_started`.
-- A `not_started` project becomes `active` as soon as any task is in a column other than the first one. If your tool moves a task out of the first column, set `status` to `"active"`.
-- `archived` projects are hidden from the main list. Don't add tasks to them unless the user asks.
-
-### Task archive rules (applied by the web app, not the server)
-
-- When a task enters the `done` column, its `completedAt` is set to the current time. Moving it out clears it.
-- Done tasks whose `completedAt` is older than the user's `archiveDoneAfterDays` setting (§4) move from the `done` column to the project's `archivedTasks`, newest first. `0` disables this.
-- Restoring a task moves it back to the top of `done` with a fresh `completedAt`.
+- New projects created via `POST api/projects` default to `status: "not_started"` and the three default columns (`todo`, `doing`, `done`).
+- A `not_started` project becomes `active` as soon as any task is created in or moved to a column other than the first one. `archived` projects are never auto-activated.
+- When a task is created in or moved into the `done` column, its `completedAt` is stamped with the current UTC ISO 8601 time (if not already set). Moving it out of `done` clears `completedAt` to `null`.
+- Done tasks can be archived via `POST api/projects/{pid}/tasks/archive` (by explicit `task_ids` or `older_than_days`) and restored to the top of `done` with a fresh `completedAt` via `POST api/projects/{pid}/tasks/{tid}/restore`.
 
 ---
 
@@ -212,22 +207,40 @@ The server stores whatever `status` it receives. To behave like the UI:
 
 No auth. Returns `200 {"status": "ok"}`. Use it for connectivity checks.
 
-### `GET api/projects`
+### Projects
 
-Returns **all** of the user's projects (`Project[]`), both active and archived, as in the example above.
+| Method & path | Body | Response | Notes |
+| --- | --- | --- | --- |
+| `GET api/projects` | — | `200 Project[]` | All projects (active, not started, archived). |
+| `GET api/projects/{pid}` | — | `200 Project` | Single project (`404` if missing). |
+| `POST api/projects` | `{ "name", "id"?, "status"?, "columns"? }` | `201 Project` | Creates a single project. Default status is `"not_started"` and default columns are `todo`/`doing`/`done`. |
+| `PATCH api/projects/{pid}` | `{ "name"?, "status"? }` | `200 Project` | Updates only the provided fields. |
+| `DELETE api/projects/{pid}` | — | `204` | Deletes the project. |
+| `POST api/projects/{pid}/move` | `{ "before": pid \| null, "status"? }` | `200 Project` | Reorders the project immediately before `before` (or at the end if `null` or not found). Optionally updates `status`. |
 
-### `POST api/projects`
+### Columns
 
-**Replaces the user's entire project list** with the request body (`Project[]`).
+| Method & path | Body | Response | Notes |
+| --- | --- | --- | --- |
+| `POST api/projects/{pid}/columns` | `{ "title", "id"? }` | `201 Column` | Appends a column to the project. |
+| `PATCH api/projects/{pid}/columns/{cid}` | `{ "title"? }` | `200 Column` | Renames the column. |
+| `DELETE api/projects/{pid}/columns/{cid}` | — | `204` | Deletes the column and its tasks. |
+| `POST api/projects/{pid}/columns/{cid}/move` | `{ "before": cid \| null }` | `200 Column` | Reorders the column before `before` (or at the end if `null` or not found). |
 
-- The request must contain every project you want to keep. A project missing from the body is **deleted**.
-- `200` returns `{"status": "success", "count": <number of projects stored>}`.
-- `422` means the body failed validation, and nothing was changed. See §5.
-- `500` means the data could not be written, and nothing was changed. The body is `{"detail": "Failed to save projects: ..."}`.
-- Writes are atomic: the stored data is either the old list or the new one, never a mix.
-- Fields not in the data model (§3) are **silently dropped**, so you can't store extra metadata on projects or tasks.
+### Tasks
 
-There are no per-project or per-task endpoints. Every change is a read-modify-write of the whole list (§6).
+| Method & path | Body | Response | Notes |
+| --- | --- | --- | --- |
+| `POST api/projects/{pid}/columns/{cid}/tasks` | `{ "content", "id"?, "description"?, "color"?, "icon"?, "checklistTitle"?, "checklist"?, "notes"?, "completedAt"? }` | `201 Task` | Creates a task in column `cid`. Applies `completedAt` and `not_started -> active` rules. Sets `X-Project-Status` header. |
+| `PATCH api/projects/{pid}/tasks/{tid}` | Any subset of task fields | `200 Task` | Partial update: only provided fields change. Works for both board and archived tasks. |
+| `DELETE api/projects/{pid}/tasks/{tid}` | — | `204` | Deletes the task from the board or archive. |
+| `POST api/projects/{pid}/tasks/{tid}/move` | `{ "column": cid, "before": tid \| null }` | `200 Task` | Moves/reorders the task into `column` before `before`. If `before` is `null` or no longer exists in `column`, appends to the end. Applies `completedAt` and `not_started -> active` rules. Sets `X-Project-Status` header. |
+| `POST api/projects/{pid}/tasks/archive` | `{ "task_ids"?: int[], "older_than_days"?: int }` | `200 Project` | Moves matching tasks from `done` into `archivedTasks`. |
+| `POST api/projects/{pid}/tasks/{tid}/restore` | `{}` | `200 Task` | Restores an archived task to the top of `done` with a fresh `completedAt`. |
+
+### `POST api/projects` (array body — **Deprecated**)
+
+Passing a JSON **array** (`Project[]`) to `POST api/projects` replaces the user's entire project list. This mode is **deprecated** (the response includes `Deprecation: true`), kept only for import/restore and legacy clients, and will be removed in a future release. Use the granular endpoints above for all normal edits.
 
 ### `GET api/settings`
 
@@ -271,98 +284,42 @@ Replaces the user's settings with the body (same shape; omitted fields get their
 
 ---
 
-## 6. How to change data safely
-
-Because `POST api/projects` replaces everything, follow this pattern for **every** change:
-
-1. `GET api/projects` immediately before the change. Never reuse a list fetched earlier.
-2. Change the list in memory. Keep every project, column, task and field you don't intend to change.
-3. `POST api/projects` with the **whole** list.
-4. Keep the gap between 1 and 3 as short as possible, and don't run several writes in parallel. Serialize them.
-
-**Concurrency caveat.** The web app keeps the list in memory and also sends the whole list whenever the user edits something. If a browser tab is open while your tool writes, the next edit in that tab overwrites the tool's change, because last write wins. There is no versioning or ETag yet. Mitigations:
-
-- Tell the user to reload the web page after the tool makes changes.
-- After writing, a tool may re-`GET` later to confirm the change is still there.
-
-### Recipes
+## 6. Recipes (granular API)
 
 The examples use Python with `requests`.
 
 ```python
-import os, time, requests
+import os, requests
 
 BASE = os.environ.get("PROJECT_HUB_URL", "http://localhost:9998/").rstrip("/") + "/"
 TOKEN = os.environ["PROJECT_HUB_TOKEN"]
 S = requests.Session()
 S.headers["Authorization"] = f"Bearer {TOKEN}"
 
-def get_projects():
-    r = S.get(BASE + "api/projects", timeout=15); r.raise_for_status(); return r.json()
+# Create a project
+project = S.post(BASE + "api/projects", json={"name": "Website"}).json()
 
-def save_projects(projects):
-    r = S.post(BASE + "api/projects", json=projects, timeout=15); r.raise_for_status(); return r.json()
+# Add a task to "todo"
+task = S.post(
+    BASE + f"api/projects/{project['id']}/columns/todo/tasks",
+    json={"content": "Fix footer links", "color": "#475569"},
+).json()
 
-def find_project(projects, name_or_id):
-    key = name_or_id.casefold()
-    return next(p for p in projects if p["id"] == name_or_id or p["name"].casefold() == key)
+# Update only changed fields
+S.patch(
+    BASE + f"api/projects/{project['id']}/tasks/{task['id']}",
+    json={"description": "Check mobile layout"},
+)
 
-def find_column(project, title_or_id):
-    key = title_or_id.casefold()
-    return next(c for c in project["columns"] if c["id"] == title_or_id or c["title"].casefold() == key)
+# Move task to "done" (server stamps completedAt and activates the project)
+S.post(
+    BASE + f"api/projects/{project['id']}/tasks/{task['id']}/move",
+    json={"column": "done", "before": None},
+)
 
-def new_task_id(project):
-    used = {t["id"] for c in project["columns"] for t in c["tasks"]}
-    tid = int(time.time() * 1000)
-    while tid in used:
-        tid += 1
-    return tid
+# Delete a task
+S.delete(BASE + f"api/projects/{project['id']}/tasks/{task['id']}")
 ```
-
-**Create a project**
-
-```python
-projects = get_projects()
-projects.append({
-    "id": str(int(time.time() * 1000)),
-    "name": "New project",
-    "status": "not_started",
-    "columns": [
-        {"id": "todo", "title": "To Do", "tasks": []},
-        {"id": "doing", "title": "Doing", "tasks": []},
-        {"id": "done", "title": "Done", "tasks": []},
-    ],
-})
-save_projects(projects)
-```
-
-**Add a task**
-
-```python
-projects = get_projects()
-p = find_project(projects, "Website")
-find_column(p, "To Do")["tasks"].append({
-    "id": new_task_id(p), "content": "Fix footer links", "description": "", "notes": "",
-    "color": "#475569", "icon": "", "checklistTitle": "Todos :", "checklist": [],
-})
-save_projects(projects)
-```
-
-**Move a task** (e.g. to Done)
-
-```python
-projects = get_projects()
-p = find_project(projects, "Website")
-src = next(c for c in p["columns"] if any(t["id"] == task_id for t in c["tasks"]))
-task = next(t for t in src["tasks"] if t["id"] == task_id)
-src["tasks"].remove(task)
-find_column(p, "Done")["tasks"].append(task)
-if p["status"] == "not_started" and any(c["tasks"] for c in p["columns"][1:]):
-    p["status"] = "active"
-save_projects(projects)
-```
-
-**Tick a checklist item, edit, archive, delete.** Use the same pattern: find the object, change it in place, and save the whole list. To delete a project, remove it from the list. To archive one, set `status` to `"archived"`.
 
 ---
 

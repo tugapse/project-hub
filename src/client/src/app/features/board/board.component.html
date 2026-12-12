@@ -6,10 +6,10 @@
       [archivedTasks]="column.id === 'done' ? currentProject.archivedTasks : null"
       (taskRestored)="taskRestored.emit($event)"
       (tasksArchived)="tasksArchived.emit($event)"
-      (cdkDropListDropped)="drop($event)"
+      (cdkDropListDropped)="drop($event, column)"
       (taskOpened)="openTaskPopup($event)"
-      (taskDeleted)="deleteTask($event)"
-      (stateChanged)="stateChanged.emit()">
+      (taskAdded)="taskAdded.emit($event)"
+      (taskDeleted)="deleteTask($event)">
     </app-column>
   </div>
 </div>

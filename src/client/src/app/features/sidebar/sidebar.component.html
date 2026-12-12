@@ -38,8 +38,8 @@
                 <input
                   class="proj-edit-input"
                   type="text"
-                  [(ngModel)]="p.name"
-                  (blur)="updateProject()"
+                  [value]="p.name"
+                  (blur)="renameProject(p, $any($event.target).value)"
                   (keyup.enter)="$any($event.target).blur()"
                   placeholder="Project Name"
                 />

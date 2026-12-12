@@ -2,9 +2,10 @@
 
 .PHONY: test
 
-# Run tests using the local virtual environment and setting the project root in PYTHONPATH
+# Run backend tests using the local virtual environment
 test:
 	PYTHONPATH=. .venv/bin/pytest tests/test_main.py
+	PYTHONPATH=src .venv/bin/pytest src/server/tests
 
 # Default target
 all: test

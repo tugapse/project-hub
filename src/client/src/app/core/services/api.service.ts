@@ -1,7 +1,43 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { map } from 'rxjs';
-import { Project, Task, UserSettings } from '../models';
+import { Observable, map } from 'rxjs';
+import { Column, Project, ProjectStatus, Task, UserSettings } from '../models';
+
+export interface ProjectCreatePayload {
+  id?: string;
+  name: string;
+  status?: ProjectStatus;
+  columns?: Column[];
+}
+
+export interface ProjectPatchPayload {
+  name?: string;
+  status?: ProjectStatus;
+}
+
+export interface ProjectMovePayload {
+  before: string | null;
+  status?: ProjectStatus;
+}
+
+export interface TaskCreatePayload {
+  id?: number;
+  content: string;
+  description?: string;
+  color?: string;
+  icon?: string;
+  checklistTitle?: string;
+  checklist?: Task['checklist'];
+  notes?: string;
+  completedAt?: string | null;
+}
+
+export type TaskPatchPayload = Partial<Omit<Task, 'id'>>;
+
+export interface TaskMoveResult {
+  task: Task;
+  projectStatus: ProjectStatus | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -12,15 +48,95 @@ export class ApiService {
   private readonly API_URL = 'api/projects';
   private readonly SETTINGS_URL = 'api/settings';
 
-  fetchProjects() {
+  // --- Projects ---
+
+  fetchProjects(): Observable<Project[]> {
     return this.http
       .get<Project[]>(this.API_URL)
       .pipe(map((projects) => projects.map((p) => this.normalizeProject(p))));
   }
 
-  saveProjects(projects: Project[]) {
-    return this.http.post(this.API_URL, projects);
+  fetchProject(projectId: string): Observable<Project> {
+    return this.http
+      .get<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}`)
+      .pipe(map((p) => this.normalizeProject(p)));
   }
+
+  createProject(payload: ProjectCreatePayload): Observable<Project> {
+    return this.http
+      .post<Project>(this.API_URL, payload)
+      .pipe(map((p) => this.normalizeProject(p)));
+  }
+
+  updateProject(projectId: string, patch: ProjectPatchPayload): Observable<Project> {
+    return this.http
+      .patch<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}`, patch)
+      .pipe(map((p) => this.normalizeProject(p)));
+  }
+
+  deleteProject(projectId: string): Observable<void> {
+    return this.http.delete<void>(`${this.API_URL}/${encodeURIComponent(projectId)}`);
+  }
+
+  moveProject(projectId: string, payload: ProjectMovePayload): Observable<Project> {
+    return this.http
+      .post<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}/move`, payload)
+      .pipe(map((p) => this.normalizeProject(p)));
+  }
+
+  // --- Tasks ---
+
+  createTask(projectId: string, columnId: string, payload: TaskCreatePayload): Observable<TaskMoveResult> {
+    return this.http
+      .post<Task>(
+        `${this.API_URL}/${encodeURIComponent(projectId)}/columns/${encodeURIComponent(columnId)}/tasks`,
+        payload,
+        { observe: 'response' },
+      )
+      .pipe(map((res) => this.toTaskMoveResult(res)));
+  }
+
+  updateTask(projectId: string, taskId: number, patch: TaskPatchPayload): Observable<Task> {
+    return this.http
+      .patch<Task>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}`, patch)
+      .pipe(map((t) => this.normalizeTask(t)));
+  }
+
+  deleteTask(projectId: string, taskId: number): Observable<void> {
+    return this.http.delete<void>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}`);
+  }
+
+  moveTask(
+    projectId: string,
+    taskId: number,
+    column: string,
+    before: number | null,
+  ): Observable<TaskMoveResult> {
+    return this.http
+      .post<Task>(
+        `${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}/move`,
+        { column, before },
+        { observe: 'response' },
+      )
+      .pipe(map((res) => this.toTaskMoveResult(res)));
+  }
+
+  archiveTasks(
+    projectId: string,
+    body: { task_ids?: number[]; older_than_days?: number },
+  ): Observable<Project> {
+    return this.http
+      .post<Project>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/archive`, body)
+      .pipe(map((p) => this.normalizeProject(p)));
+  }
+
+  restoreTask(projectId: string, taskId: number): Observable<Task> {
+    return this.http
+      .post<Task>(`${this.API_URL}/${encodeURIComponent(projectId)}/tasks/${taskId}/restore`, {})
+      .pipe(map((t) => this.normalizeTask(t)));
+  }
+
+  // --- Settings ---
 
   fetchSettings() {
     return this.http.get<UserSettings>(this.SETTINGS_URL);
@@ -28,6 +144,16 @@ export class ApiService {
 
   saveSettings(settings: UserSettings) {
     return this.http.put<UserSettings>(this.SETTINGS_URL, settings);
+  }
+
+  // --- Helpers ---
+
+  private toTaskMoveResult(res: HttpResponse<Task>): TaskMoveResult {
+    const statusHeader = res.headers.get('X-Project-Status') as ProjectStatus | null;
+    return {
+      task: this.normalizeTask(res.body!),
+      projectStatus: statusHeader,
+    };
   }
 
   private normalizeProject(project: Project): Project {

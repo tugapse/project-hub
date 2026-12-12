@@ -4,10 +4,25 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional, Tuple, TypeVar
 
-from ..entities.dto import Project, ProjectStatus, UserSettings
+from ..entities.dto import (
+    Column,
+    ColumnCreate,
+    ColumnPatch,
+    Project,
+    ProjectCreate,
+    ProjectPatch,
+    ProjectStatus,
+    Task,
+    TaskCreate,
+    TaskPatch,
+    UserSettings,
+)
+from . import mutations
 from .storage import DATA_DIR, write_json_atomic
+
+T = TypeVar("T")
 
 logger = logging.getLogger("project_hub")
 
@@ -71,16 +86,97 @@ class ProjectsDatabase:
         Files are written atomically and the in-memory state only changes
         once both files are safely on disk.
         """
-        sanitized = self.sanitize_projects(incoming_projects)
         with self._lock:
-            try:
-                self._write_json_atomic(self.file, sanitized["active"])
-                self._write_json_atomic(self.archived_file, sanitized["archived"])
-            except OSError as e:
-                raise DatabaseError(f"Failed to save projects: {e}") from e
+            self._persist_locked(incoming_projects)
 
-            self._projects_storage = sanitized["active"]
-            self._archived_projects_storage = sanitized["archived"]
+    def _persist_locked(self, projects: List[Project]):
+        sanitized = self.sanitize_projects(projects)
+        try:
+            self._write_json_atomic(self.file, sanitized["active"])
+            self._write_json_atomic(self.archived_file, sanitized["archived"])
+        except OSError as e:
+            raise DatabaseError(f"Failed to save projects: {e}") from e
+
+        self._projects_storage = sanitized["active"]
+        self._archived_projects_storage = sanitized["archived"]
+
+    def _mutate(self, fn: Callable[[List[Project]], T]) -> T:
+        """Runs `fn` on a deep copy of all projects under the lock and persists atomically."""
+        with self._lock:
+            working = [p.model_copy(deep=True) for p in self.get_projects()]
+            result = fn(working)
+            self._persist_locked(working)
+            return result
+
+    # --- Granular operations ---
+
+    def get_project(self, project_id: str) -> Project:
+        with self._lock:
+            return mutations.find_project(self.get_projects(), project_id).model_copy(deep=True)
+
+    def create_project(self, payload: ProjectCreate) -> Project:
+        return self._mutate(lambda ps: mutations.create_project(ps, payload))
+
+    def update_project(self, project_id: str, patch: ProjectPatch) -> Project:
+        return self._mutate(lambda ps: mutations.update_project(ps, project_id, patch))
+
+    def delete_project(self, project_id: str) -> Project:
+        return self._mutate(lambda ps: mutations.delete_project(ps, project_id))
+
+    def move_project(
+        self,
+        project_id: str,
+        before: Optional[str] = None,
+        status: Optional[ProjectStatus] = None,
+    ) -> Project:
+        return self._mutate(lambda ps: mutations.move_project(ps, project_id, before=before, status=status))
+
+    def create_column(self, project_id: str, payload: ColumnCreate) -> Column:
+        return self._mutate(lambda ps: mutations.create_column(ps, project_id, payload))
+
+    def update_column(self, project_id: str, column_id: str, patch: ColumnPatch) -> Column:
+        return self._mutate(lambda ps: mutations.update_column(ps, project_id, column_id, patch))
+
+    def delete_column(self, project_id: str, column_id: str) -> Column:
+        return self._mutate(lambda ps: mutations.delete_column(ps, project_id, column_id))
+
+    def move_column(self, project_id: str, column_id: str, before: Optional[str] = None) -> Column:
+        return self._mutate(lambda ps: mutations.move_column(ps, project_id, column_id, before=before))
+
+    def create_task(self, project_id: str, column_id: str, payload: TaskCreate) -> Tuple[Project, Task]:
+        return self._mutate(lambda ps: mutations.create_task(ps, project_id, column_id, payload))
+
+    def update_task(self, project_id: str, task_id: int, patch: TaskPatch) -> Task:
+        return self._mutate(lambda ps: mutations.update_task(ps, project_id, task_id, patch))
+
+    def delete_task(self, project_id: str, task_id: int) -> Task:
+        return self._mutate(lambda ps: mutations.delete_task(ps, project_id, task_id))
+
+    def move_task(
+        self,
+        project_id: str,
+        task_id: int,
+        target_column_id: str,
+        before: Optional[int] = None,
+    ) -> Tuple[Project, Task]:
+        return self._mutate(
+            lambda ps: mutations.move_task(ps, project_id, task_id, target_column_id, before=before)
+        )
+
+    def archive_tasks(
+        self,
+        project_id: str,
+        task_ids: Optional[List[int]] = None,
+        older_than_days: Optional[int] = None,
+    ) -> Tuple[Project, List[Task]]:
+        return self._mutate(
+            lambda ps: mutations.archive_project_tasks(
+                ps, project_id, task_ids=task_ids, older_than_days=older_than_days
+            )
+        )
+
+    def restore_task(self, project_id: str, task_id: int) -> Tuple[Project, Task]:
+        return self._mutate(lambda ps: mutations.restore_project_task(ps, project_id, task_id))
 
     def sanitize_projects(self, projects: List[Project]) -> dict[str, List[Project]]:
         """Splits projects into archived and non-archived (active / not started)."""

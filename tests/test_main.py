@@ -14,7 +14,7 @@ from src.server.entities.dto import (
     ProjectStatus,
     Task,
 )
-from src.server.main import app, database
+from src.server.main import app, user_database
 from src.server.services.database import DatabaseError, ProjectsDatabase
 
 
@@ -167,49 +167,30 @@ class TestAPIEndpoints(unittest.TestCase):
         mock_db.get_projects.return_value = [
             Project(id="p1", name="Test Project", columns=[], status=ProjectStatus.ACTIVE)
         ]
-        from src.server.main import user_database
         app.dependency_overrides[user_database] = lambda: mock_db
-        try:
-            response = self.client.get("/api/projects")
-            self.assertEqual(response.status_code, 200)
-            data = response.json()
-            self.assertEqual(len(data), 1)
-        finally:
-            app.dependency_overrides.clear()
+        response = self.client.get("/api/projects")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["id"], "p1")
         self.assertEqual(data[0]["name"], "Test Project")
 
-    @patch("src.server.main.database.save_to_disk")
-    @patch("src.server.main.database.get_projects")
-    def test_update_projects_endpoint_success(self, mock_get_projects, mock_save_to_disk):
-        mock_get_projects.return_value = [
+    def test_update_projects_endpoint_success(self):
+        mock_db = MagicMock()
+        mock_db.get_projects.return_value = [
             Project(id="p1", name="Project 1", columns=[], status=ProjectStatus.ACTIVE)
         ]
+        app.dependency_overrides[user_database] = lambda: mock_db
         payload = [{"id": "p1", "name": "Project 1", "columns": [], "status": "active"}]
         response = self.client.post("/api/projects", json=payload)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "success", "count": 1})
-        mock_save_to_disk.assert_called_once()
+        mock_db.save_to_disk.assert_called_once()
 
-    @patch("src.server.main.database.save_to_disk")
-    @patch("src.server.main.database.get_projects")
-    def test_update_projects_fetches_before_saving(self, mock_get_projects, mock_save_to_disk):
-        call_sequence = []
-        mock_get_projects.side_effect = lambda: call_sequence.append("get_projects") or []
-        mock_save_to_disk.side_effect = lambda projects: call_sequence.append("save_to_disk")
-
-        payload = [{"id": "p1", "name": "Project 1", "columns": [], "status": "active"}]
-        response = self.client.post("/api/projects", json=payload)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("get_projects", call_sequence)
-        self.assertIn("save_to_disk", call_sequence)
-        first_get_idx = call_sequence.index("get_projects")
-        save_idx = call_sequence.index("save_to_disk")
-        self.assertLess(first_get_idx, save_idx, "get_projects should be called before save_to_disk")
-
-    @patch("src.server.main.database.save_to_disk", side_effect=DatabaseError("Failed to save"))
-    def test_update_projects_endpoint_error_handling(self, mock_save_to_disk):
+    def test_update_projects_endpoint_error_handling(self):
+        mock_db = MagicMock()
+        mock_db.save_to_disk.side_effect = DatabaseError("Failed to save")
+        app.dependency_overrides[user_database] = lambda: mock_db
         payload = [{"id": "p1", "name": "Project 1", "columns": [], "status": "active"}]
         response = self.client.post("/api/projects", json=payload)
         self.assertEqual(response.status_code, 500)
