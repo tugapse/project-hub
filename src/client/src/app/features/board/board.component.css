@@ -6,6 +6,10 @@
   min-height: 0;
 }
 
+.mobile-column-tabs {
+  display: none;
+}
+
 .board-scroll {
   flex: 1;
   min-height: 0;
@@ -18,4 +22,84 @@
   display: flex;
   gap: 20px;
   height: 100%;
+}
+
+@media (max-width: 768px) {
+  .mobile-column-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 12px 0;
+    background: var(--color-bg);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+
+  .mobile-tab {
+    flex: 1 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .mobile-tab.active {
+    background: var(--color-accent-soft);
+    border-color: var(--color-accent);
+    color: var(--color-text);
+  }
+
+  .tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-accent);
+    flex-shrink: 0;
+  }
+
+  .mobile-tab[data-col='todo'] .tab-dot {
+    background: var(--color-danger);
+  }
+
+  .mobile-tab[data-col='doing'] .tab-dot {
+    background: var(--color-warning);
+  }
+
+  .mobile-tab[data-col='done'] .tab-dot {
+    background: var(--color-success);
+  }
+
+  .tab-count {
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: rgba(128, 128, 128, 0.14);
+    color: var(--color-text-muted);
+  }
+
+  .mobile-tab.active .tab-count {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .board-scroll {
+    padding: 10px 12px 14px;
+    overflow-x: hidden;
+  }
+
+  .board {
+    gap: 0;
+  }
+
+  app-column.mobile-hidden {
+    display: none;
+  }
 }

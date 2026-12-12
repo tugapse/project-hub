@@ -16,8 +16,12 @@
           </svg>
         </button>
 
+        @if (!isSidebarCollapsed()) {
+          <div class="sidebar-backdrop" (click)="isSidebarCollapsed.set(true)"></div>
+        }
+
         <app-sidebar [isCollapsed]="isSidebarCollapsed()" [projects]="store.projects()"
-          [currentProject]="store.currentProject()" (projectSelected)="store.select($event)"
+          [currentProject]="store.currentProject()" (projectSelected)="selectProject($event)"
           (projectAdded)="store.add($event)" (projectDeleted)="store.delete($event)"
           (projectRenamed)="store.rename($event.project, $event.name)"
           (projectMoved)="store.moveProject($event.project, $event.beforeId, $event.status)"
@@ -38,7 +42,11 @@
         }
 
         <task-modal [showPopup]="editingTask() !== null" [editingTask]="editingTask()"
-          [canArchive]="canArchiveEditingTask()" (archive)="archiveTask($event)" (close)="closeTask()"
+          [columns]="store.currentProject()?.columns ?? []"
+          [currentColumnId]="editingTaskColumnId()"
+          [canArchive]="canArchiveEditingTask()"
+          (movedToColumn)="moveEditingTaskToColumn($event)"
+          (archive)="archiveTask($event)" (close)="closeTask()"
           (update)="saveTask($event)"></task-modal>
 
         @if (showSettings()) {

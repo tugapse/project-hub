@@ -10,6 +10,23 @@
       <button type="button" (click)="cancel()" class="close-popup" aria-label="Close">✕</button>
     </header>
 
+    @if (columns.length > 1 && currentColumnId) {
+      <div class="column-bar" role="group" aria-label="Move to column">
+        <span class="column-bar-label">Column:</span>
+        @for (col of columns; track col.id) {
+          <button
+            type="button"
+            class="column-pill"
+            [class.active]="col.id === currentColumnId"
+            [disabled]="col.id === currentColumnId"
+            (click)="movedToColumn.emit(col.id)"
+          >
+            {{ col.title }}
+          </button>
+        }
+      </div>
+    }
+
     <div class="popup-content">
       <!-- Main column: long-form fields. New text fields go here as extra .field blocks. -->
       <main class="popup-main">

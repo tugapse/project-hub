@@ -4,6 +4,7 @@
   width: 100%;
   background-color: var(--color-bg);
   height: 100vh;
+  height: 100dvh;
   background: var(--color-bg);
   color: var(--color-text);
   font-family: 'Inter', sans-serif;
@@ -73,7 +74,37 @@ input {
   left: 3px; /* Position when sidebar is collapsed */
   transform: rotate(180deg);
 }
+.sidebar-backdrop {
+  display: none;
+}
+
 .auth-loading {
   min-height: 100vh;
   background: var(--color-bg);
+}
+
+@media (max-width: 768px) {
+  .main-content {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--color-backdrop);
+    z-index: 99;
+  }
+
+  .sidebar-toggle-btn {
+    top: 12px;
+    left: 244px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .app-wrapper.sidebar-collapsed .sidebar-toggle-btn {
+    left: 10px;
+  }
 }
