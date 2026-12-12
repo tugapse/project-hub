@@ -2,7 +2,7 @@ import { CdkDragDrop, moveItemInArray, DragDropModule } from "@angular/cdk/drag-
 import { CommonModule } from "@angular/common";
 import { Component, EventEmitter, Input, Output, inject } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { TASK_COLORS, TASK_ICONS, Task, ChecklistItem } from '../../core/models';
+import { TASK_COLORS, TASK_ICONS, Column, Task, ChecklistItem } from '../../core/models';
 import { ConfirmService } from '../../core/services/confirm.service';
 
 type TaskTab = 'checklist' | 'appearance';
@@ -40,6 +40,10 @@ export class TaskModalComponent {
 
   @Input() editingTask: Task | null = null;
   @Input() showPopup: boolean = false;
+  /** Columns of the current project, for moving the task directly from the modal. */
+  @Input() columns: Column[] = [];
+  /** Id of the column the task currently lives in (null if archived). */
+  @Input() currentColumnId: string | null = null;
   /** Shows the archive button; true for done tasks still on the board. */
   @Input() canArchive = false;
 
@@ -47,6 +51,8 @@ export class TaskModalComponent {
   @Output() close = new EventEmitter<void>();
   /** Save the edits, then archive the task. */
   @Output() archive = new EventEmitter<Task>();
+  /** Save the edits, then move the task to the chosen column. */
+  @Output() movedToColumn = new EventEmitter<string>();
 
   addChecklistItem(text: string) {
     if (text && this.editingTask) {

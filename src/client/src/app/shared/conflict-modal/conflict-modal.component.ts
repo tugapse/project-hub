@@ -123,6 +123,14 @@ import { SyncConflict } from '../../core/state/project.store';
       color: var(--color-danger);
       border: 1px solid var(--color-danger);
     }
+    @media (max-width: 600px) {
+      .comparison {
+        grid-template-columns: 1fr;
+      }
+      .actions {
+        flex-direction: column-reverse;
+      }
+    }
   `,
 })
 export class ConflictModalComponent {

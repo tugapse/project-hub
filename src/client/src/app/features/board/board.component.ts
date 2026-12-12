@@ -27,6 +27,21 @@ export class BoardComponent {
   @Output() taskRestored = new EventEmitter<Task>();
   @Output() tasksArchived = new EventEmitter<Task[]>();
 
+  selectedColumnId: string | null = null;
+
+  get activeColumnId(): string | null {
+    const cols = this.currentProject?.columns ?? [];
+    if (cols.length === 0) return null;
+    if (this.selectedColumnId && cols.some((c) => c.id === this.selectedColumnId)) {
+      return this.selectedColumnId;
+    }
+    return cols[0].id;
+  }
+
+  selectColumn(columnId: string) {
+    this.selectedColumnId = columnId;
+  }
+
   openTaskPopup(task: Task) {
     this.taskOpened.emit(task);
   }

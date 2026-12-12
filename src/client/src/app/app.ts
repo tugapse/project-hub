@@ -1,6 +1,6 @@
 import { Component, OnInit, effect, inject, signal, untracked } from '@angular/core';
 
-import { Task } from './core/models';
+import { Project, Task } from './core/models';
 import { isInDoneColumn } from './core/state/done-tasks';
 import { AuthService } from './core/services/auth.service';
 import { ThemeService } from './core/services/theme.service';
@@ -42,7 +42,7 @@ export class AppComponent implements OnInit {
   /** Set when the page was opened from a device-flow link (`?user_code=XXXX-XXXX`). */
   readonly deviceUserCode = signal<string | null>(new URLSearchParams(location.search).get('user_code'));
 
-  readonly isSidebarCollapsed = signal(false);
+  readonly isSidebarCollapsed = signal(typeof window !== 'undefined' && window.innerWidth <= 768);
   /** Copy of the task being edited in the modal; null when the modal is closed. */
   readonly editingTask = signal<Task | null>(null);
   readonly showSettings = signal(false);
@@ -87,6 +87,30 @@ export class AppComponent implements OnInit {
     const project = this.store.currentProject();
     const task = this.editingTask();
     return !!project && !!task && isInDoneColumn(project, task.id);
+  }
+
+  editingTaskColumnId(): string | null {
+    const project = this.store.currentProject();
+    const task = this.editingTask();
+    if (!project || !task) return null;
+    return project.columns.find((c) => c.tasks.some((t) => t.id === task.id))?.id ?? null;
+  }
+
+  moveEditingTaskToColumn(targetColumnId: string) {
+    const project = this.store.currentProject();
+    const task = this.editingTask();
+    if (!project || !task) return;
+    this.store.updateTask(task);
+    const liveTask = project.columns.flatMap((c) => c.tasks).find((t) => t.id === task.id) ?? task;
+    this.store.moveTask(project, liveTask, targetColumnId, null);
+    this.closeTask();
+  }
+
+  selectProject(project: Project) {
+    this.store.select(project);
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      this.isSidebarCollapsed.set(true);
+    }
   }
 
   archiveTask(task: Task) {
