@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-12
+
+### Changed
+- Replaced the default Angular favicon with a custom Project Hub Kanban icon (`favicon.svg` + multi-size `favicon.ico`).
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
