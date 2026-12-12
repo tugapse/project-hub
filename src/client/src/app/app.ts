@@ -6,12 +6,14 @@ import { AuthService } from './core/services/auth.service';
 import { ThemeService } from './core/services/theme.service';
 import { ProjectStore } from './core/state/project.store';
 import { SettingsStore } from './core/state/settings.store';
+import { SyncStore } from './core/state/sync.store';
 import { DeviceApproveComponent } from './features/device-approve/device-approve.component';
 import { HistoryModalComponent } from './features/history-modal/history-modal.component';
 import { LoginComponent } from './features/login/login.component';
 import { MainViewComponent } from './features/main-view/main-view.component';
 import { SettingsModalComponent } from './features/settings-modal/settings-modal.component';
 import { SidebarComponent } from './features/sidebar/sidebar.component';
+import { SyncConflictsModalComponent } from './features/sync-conflicts-modal/sync-conflicts-modal.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import { ConfirmDialogComponent } from './shared/confirm-dialog/confirm-dialog.component';
 import { ConflictModalComponent } from './shared/conflict-modal/conflict-modal.component';
@@ -29,6 +31,7 @@ import { ConflictModalComponent } from './shared/conflict-modal/conflict-modal.c
     ConflictModalComponent,
     SettingsModalComponent,
     HistoryModalComponent,
+    SyncConflictsModalComponent,
   ],
   templateUrl: './app.html',
   styleUrls: ['./app.css'],
@@ -38,6 +41,7 @@ export class AppComponent implements OnInit {
   readonly store = inject(ProjectStore);
   readonly theme = inject(ThemeService);
   readonly settings = inject(SettingsStore);
+  readonly shadowSync = inject(SyncStore);
 
   /** Set when the page was opened from a device-flow link (`?user_code=XXXX-XXXX`). */
   readonly deviceUserCode = signal<string | null>(new URLSearchParams(location.search).get('user_code'));
@@ -47,6 +51,7 @@ export class AppComponent implements OnInit {
   readonly editingTask = signal<Task | null>(null);
   readonly showSettings = signal(false);
   readonly showHistory = signal(false);
+  readonly showShadowConflicts = signal(false);
 
   constructor() {
     // (Re)load the settings and projects every time the user becomes authenticated.
@@ -55,6 +60,7 @@ export class AppComponent implements OnInit {
         untracked(() => {
           this.settings.load();
           this.store.load();
+          this.shadowSync.load();
         });
       }
     });
@@ -126,5 +132,19 @@ export class AppComponent implements OnInit {
 
   toggleSidebar() {
     this.isSidebarCollapsed.update((v) => !v);
+  }
+
+  openShadowConflicts() {
+    this.shadowSync.loadConflicts();
+    this.showShadowConflicts.set(true);
+  }
+
+  resolveShadowConflict(event: { conflictId: string; resolution: 'keep_local' | 'keep_server' }) {
+    this.shadowSync.resolveConflict(event.conflictId, event.resolution, () => {
+      this.store.refresh();
+      if (this.shadowSync.state().conflict_count === 0) {
+        this.showShadowConflicts.set(false);
+      }
+    });
   }
 }

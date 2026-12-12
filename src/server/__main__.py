@@ -1,6 +1,7 @@
 import argparse
 import getpass
 import os
+import socket
 import sys
 from datetime import datetime
 
@@ -125,6 +126,132 @@ def cmd_tokens_revoke(args):
     print(f"✅ Token '{args.id}' revoked.")
 
 
+def _resolve_sync_user(username: str | None):
+    store = _store()
+    users = store.list_users()
+    if not users:
+        sys.exit("No local users found. Run `python -m server users add <username>` first.")
+    if username:
+        user = store.find_user(username)
+        if not user:
+            sys.exit(f"No local user named '{username}'.")
+        return user
+    if len(users) == 1:
+        return users[0]
+    names = ", ".join(u.username for u in users)
+    sys.exit(f"Multiple local users exist ({names}). Specify one with --user <username>.")
+
+
+def cmd_sync_link(args):
+    from .services.database import DatabaseRegistry
+    from .services.sync import (
+        SyncConfig,
+        SyncEngine,
+        SyncStore,
+        normalize_remote_url,
+        poll_device_token,
+        start_device_flow,
+    )
+
+    user = _resolve_sync_user(args.user)
+    remote_url = normalize_remote_url(args.remote_url)
+    device_name = (args.name or f"Shadow ({socket.gethostname()})").strip()
+
+    print(f"🔗 Requesting device authorization from {remote_url} as '{device_name}'...")
+    try:
+        flow = start_device_flow(remote_url, device_name)
+    except Exception as e:
+        sys.exit(f"Failed to contact Main server at {remote_url}: {e}")
+
+    print("")
+    print(f"   Approve this Shadow in your browser: {flow['verification_uri_complete']}")
+    print(f"   Code: {flow['user_code']}")
+    print("")
+    print("Waiting for approval...")
+
+    try:
+        token = poll_device_token(
+            remote_url,
+            flow["device_code"],
+            interval=int(flow.get("interval", 3)),
+            expires_in=int(flow.get("expires_in", 300)),
+        )
+    except Exception as e:
+        sys.exit(str(e))
+
+    registry = DatabaseRegistry()
+    store = SyncStore(registry.user_dir(user.id) / "sync")
+    cfg = SyncConfig(
+        remote_url=remote_url,
+        token=token,
+        device_name=device_name,
+        enabled=True,
+        poll_interval_seconds=args.poll,
+    )
+    store.save_config(cfg)
+    print(f"✅ Linked local user '{user.username}' to {remote_url}.")
+
+    print("⬇️  Running initial sync...")
+    engine = SyncEngine(user.id, registry.get(user.id), store)
+    snap = engine.sync_once()
+    print(f"✅ Initial sync complete: status={snap.status.value}, pending={snap.pending_count}, conflicts={snap.conflict_count}")
+
+
+def cmd_sync_status(args):
+    from .services.database import DatabaseRegistry
+    from .services.sync import SyncEngine, SyncStore
+
+    user = _resolve_sync_user(args.user)
+    registry = DatabaseRegistry()
+    store = SyncStore(registry.user_dir(user.id) / "sync")
+    engine = SyncEngine(user.id, registry.get(user.id), store)
+    snap = engine.get_status()
+
+    if not snap.linked:
+        print(f"User '{user.username}' is not linked to a Main server (standalone mode).")
+        return
+    print(f"User:        {user.username}")
+    print(f"Remote URL:  {snap.remote_url}")
+    print(f"Device:      {snap.device_name}")
+    print(f"Status:      {snap.status.value}")
+    print(f"Pending ops: {snap.pending_count}")
+    print(f"Conflicts:   {snap.conflict_count}")
+    print(f"Last synced: {snap.last_synced_at or '-'}")
+    if snap.last_error:
+        print(f"Last error:  {snap.last_error}")
+
+
+def cmd_sync_now(args):
+    from .services.database import DatabaseRegistry
+    from .services.sync import SyncEngine, SyncStore
+
+    user = _resolve_sync_user(args.user)
+    registry = DatabaseRegistry()
+    store = SyncStore(registry.user_dir(user.id) / "sync")
+    engine = SyncEngine(user.id, registry.get(user.id), store)
+    if not engine.is_linked():
+        sys.exit(f"User '{user.username}' is not linked to a Main server. Run `python -m server sync link <url>` first.")
+    snap = engine.sync_once()
+    print(
+        f"Sync finished: status={snap.status.value}, pending={snap.pending_count}, "
+        f"conflicts={snap.conflict_count}, last_synced={snap.last_synced_at or '-'}"
+    )
+    if snap.last_error:
+        print(f"Error: {snap.last_error}")
+
+
+def cmd_sync_unlink(args):
+    from .services.database import DatabaseRegistry
+    from .services.sync import SyncStore
+
+    user = _resolve_sync_user(args.user)
+    registry = DatabaseRegistry()
+    store = SyncStore(registry.user_dir(user.id) / "sync")
+    if not store.delete_config():
+        sys.exit(f"User '{user.username}' is not linked to any Main server.")
+    print(f"✅ Unlinked '{user.username}' from Main server (local data was kept).")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m server", description="Project Hub server")
     sub = parser.add_subparsers(dest="command")
@@ -156,6 +283,24 @@ def main():
     p_revoke = tokens_sub.add_parser("revoke", help="revoke a token by id")
     p_revoke.add_argument("id")
     p_revoke.set_defaults(func=cmd_tokens_revoke)
+
+    p_sync = sub.add_parser("sync", help="manage Shadow <-> Main synchronization")
+    sync_sub = p_sync.add_subparsers(dest="sync_command", required=True)
+    p_link = sync_sub.add_parser("link", help="link this local instance as a Shadow of a Main server")
+    p_link.add_argument("remote_url", help="base URL of the Main server (e.g. http://rpi/hub)")
+    p_link.add_argument("--user", help="local username (optional if only one local user exists)")
+    p_link.add_argument("--name", help="device name shown in Main server history/tokens")
+    p_link.add_argument("--poll", type=int, default=30, help="fallback poll interval in seconds (default: 30)")
+    p_link.set_defaults(func=cmd_sync_link)
+    p_sync_status = sync_sub.add_parser("status", help="show Shadow sync status")
+    p_sync_status.add_argument("--user", help="local username")
+    p_sync_status.set_defaults(func=cmd_sync_status)
+    p_sync_now = sync_sub.add_parser("now", help="run a one-shot sync immediately")
+    p_sync_now.add_argument("--user", help="local username")
+    p_sync_now.set_defaults(func=cmd_sync_now)
+    p_unlink = sync_sub.add_parser("unlink", help="disconnect this Shadow from the Main server")
+    p_unlink.add_argument("--user", help="local username")
+    p_unlink.set_defaults(func=cmd_sync_unlink)
 
     args = parser.parse_args()
     getattr(args, "func", cmd_serve)(args)
