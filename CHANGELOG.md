@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- **Main ↔ Shadow offline-first sync.** Run a local Shadow instance on a workstation/laptop that mirrors a Main server (e.g., Raspberry Pi), queues local mutations durably in a per-user outbox (`sync/outbox.jsonl`) while offline, and syncs automatically when the Main server becomes reachable.
+- **3-way field-level auto-merge & conflict resolution.** Disjoint concurrent edits to the same task or project auto-merge cleanly on reconnect; genuine same-field conflicts are isolated in `sync/conflicts.json` without blocking unrelated projects and surfaced in a side-by-side **Shadow Sync Conflicts** modal (`Keep server version` / `Keep local version`).
+- **Main server idempotency & conditional pull.** Added `X-Idempotency-Key` response caching (`sync_idempotency.json`) on write endpoints and `ETag` / `If-None-Match` (`304 Not Modified`) on `GET /api/projects`.
+- **Sync API, SSE & CLI.** Added `GET api/sync/status`, `POST api/sync/now`, `GET api/sync/conflicts`, `POST api/sync/conflicts/{id}/resolve`, real-time `sync_status_changed` SSE updates, header Shadow/Offline/Conflict status pills, and `python -m server sync link|status|now|unlink` using Device Flow authentication.
+- **Local Shadow installer.** Added rootless `deploy/install-shadow.sh` (`systemd --user` service `project-hub-shadow.service` + `~/.local/bin/project-hub-shadow` wrapper) and documentation in `deploy/README.md`.
+
 ## [0.5.2] - 2026-12-12
 
 ### Added
