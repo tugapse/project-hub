@@ -21,6 +21,7 @@ from .entities.dto import (
     Project,
     UserSettings,
 )
+from .routers.history import router as history_router
 from .routers.projects import router as projects_router
 from .security import (
     COOKIE_SECURE,
@@ -208,6 +209,7 @@ def update_settings(settings: UserSettings, database: ProjectsDatabase = Depends
 app.include_router(public)
 app.include_router(auth)
 app.include_router(projects_router)
+app.include_router(history_router)
 app.include_router(api)
 
 if FRONTEND_BUILD_DIR.is_dir():

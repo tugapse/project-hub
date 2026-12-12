@@ -17,8 +17,9 @@ from ..entities.dto import (
     TaskMoveRequest,
     TaskPatch,
 )
-from ..security import require_auth, user_database
+from ..security import Principal, require_auth, user_database
 from ..services.database import DatabaseError, ProjectsDatabase
+from ..services.history import author_from_principal
 from ..services.mutations import ConflictError, NotFoundError
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
@@ -53,15 +54,17 @@ def get_project(project_id: str, database: ProjectsDatabase = Depends(user_datab
 def create_or_replace_projects(
     body: Union[ProjectCreate, List[Project]],
     response: Response,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
     """Creates a single project (object body) or bulk-replaces all projects (list body, deprecated)."""
+    author = author_from_principal(principal)
     if isinstance(body, list):
         response.headers["Deprecation"] = "true"
-        _handle(lambda: database.save_to_disk(body))
+        _handle(lambda: database.save_to_disk(body, author=author))
         return {"status": "success", "count": len(database.get_projects())}
 
-    project = _handle(lambda: database.create_project(body))
+    project = _handle(lambda: database.create_project(body, author=author))
     response.status_code = status.HTTP_201_CREATED
     return project
 
@@ -70,14 +73,19 @@ def create_or_replace_projects(
 def patch_project(
     project_id: str,
     patch: ProjectPatch,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.update_project(project_id, patch))
+    return _handle(lambda: database.update_project(project_id, patch, author=author_from_principal(principal)))
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_project(project_id: str, database: ProjectsDatabase = Depends(user_database)):
-    _handle(lambda: database.delete_project(project_id))
+def delete_project(
+    project_id: str,
+    principal: Principal = Depends(require_auth),
+    database: ProjectsDatabase = Depends(user_database),
+):
+    _handle(lambda: database.delete_project(project_id, author=author_from_principal(principal)))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -85,9 +93,14 @@ def delete_project(project_id: str, database: ProjectsDatabase = Depends(user_da
 def move_project(
     project_id: str,
     body: ProjectMoveRequest,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.move_project(project_id, before=body.before, status=body.status))
+    return _handle(
+        lambda: database.move_project(
+            project_id, before=body.before, status=body.status, author=author_from_principal(principal)
+        )
+    )
 
 
 # --- Columns ---
@@ -96,9 +109,10 @@ def move_project(
 def create_column(
     project_id: str,
     body: ColumnCreate,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.create_column(project_id, body))
+    return _handle(lambda: database.create_column(project_id, body, author=author_from_principal(principal)))
 
 
 @router.patch("/projects/{project_id}/columns/{column_id}", response_model=Column)
@@ -106,18 +120,22 @@ def patch_column(
     project_id: str,
     column_id: str,
     patch: ColumnPatch,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.update_column(project_id, column_id, patch))
+    return _handle(
+        lambda: database.update_column(project_id, column_id, patch, author=author_from_principal(principal))
+    )
 
 
 @router.delete("/projects/{project_id}/columns/{column_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_column(
     project_id: str,
     column_id: str,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    _handle(lambda: database.delete_column(project_id, column_id))
+    _handle(lambda: database.delete_column(project_id, column_id, author=author_from_principal(principal)))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -126,9 +144,12 @@ def move_column(
     project_id: str,
     column_id: str,
     body: ColumnMoveRequest,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.move_column(project_id, column_id, before=body.before))
+    return _handle(
+        lambda: database.move_column(project_id, column_id, before=body.before, author=author_from_principal(principal))
+    )
 
 
 # --- Tasks ---
@@ -143,9 +164,12 @@ def create_task(
     column_id: str,
     body: TaskCreate,
     response: Response,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    project, task = _handle(lambda: database.create_task(project_id, column_id, body))
+    project, task = _handle(
+        lambda: database.create_task(project_id, column_id, body, author=author_from_principal(principal))
+    )
     response.headers["X-Project-Status"] = project.status.value
     return task
 
@@ -155,18 +179,22 @@ def patch_task(
     project_id: str,
     task_id: int,
     patch: TaskPatch,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    return _handle(lambda: database.update_task(project_id, task_id, patch))
+    return _handle(
+        lambda: database.update_task(project_id, task_id, patch, author=author_from_principal(principal))
+    )
 
 
 @router.delete("/projects/{project_id}/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_task(
     project_id: str,
     task_id: int,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    _handle(lambda: database.delete_task(project_id, task_id))
+    _handle(lambda: database.delete_task(project_id, task_id, author=author_from_principal(principal)))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -176,9 +204,14 @@ def move_task(
     task_id: int,
     body: TaskMoveRequest,
     response: Response,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    project, task = _handle(lambda: database.move_task(project_id, task_id, body.column, before=body.before))
+    project, task = _handle(
+        lambda: database.move_task(
+            project_id, task_id, body.column, before=body.before, author=author_from_principal(principal)
+        )
+    )
     response.headers["X-Project-Status"] = project.status.value
     return task
 
@@ -187,10 +220,16 @@ def move_task(
 def archive_tasks(
     project_id: str,
     body: ArchiveTasksRequest,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
     project, _ = _handle(
-        lambda: database.archive_tasks(project_id, task_ids=body.task_ids, older_than_days=body.older_than_days)
+        lambda: database.archive_tasks(
+            project_id,
+            task_ids=body.task_ids,
+            older_than_days=body.older_than_days,
+            author=author_from_principal(principal),
+        )
     )
     return project
 
@@ -199,7 +238,10 @@ def archive_tasks(
 def restore_task(
     project_id: str,
     task_id: int,
+    principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
-    _, task = _handle(lambda: database.restore_task(project_id, task_id))
+    _, task = _handle(
+        lambda: database.restore_task(project_id, task_id, author=author_from_principal(principal))
+    )
     return task

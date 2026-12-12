@@ -20,6 +20,8 @@ from ..entities.dto import (
     UserSettings,
 )
 from . import mutations
+from .history import HistoryAuthor, HistoryEntry, HistoryStore, apply_undo
+from .rules import DONE_COLUMN_ID
 from .storage import DATA_DIR, write_json_atomic
 
 T = TypeVar("T")
@@ -46,6 +48,7 @@ class ProjectsDatabase:
         self.file = directory / PROJECTS_FILE
         self.archived_file = directory / ARCHIVED_PROJECTS_FILE
         self.settings_file = directory / SETTINGS_FILE
+        self.history = HistoryStore(directory / "history")
         self._settings = UserSettings()
         self._projects_storage: List[Project] = []
         self._archived_projects_storage: List[Project] = []
@@ -80,14 +83,24 @@ class ProjectsDatabase:
             logger.warning("Load error from %s, using default settings: %s", self.settings_file, e)
             return UserSettings()
 
-    def save_to_disk(self, incoming_projects: List[Project]):
+    def save_to_disk(self, incoming_projects: List[Project], author: Optional[HistoryAuthor] = None):
         """Persists the projects, splitting active and archived into separate files.
 
         Files are written atomically and the in-memory state only changes
         once both files are safely on disk.
         """
         with self._lock:
+            prev_dump = [p.model_dump(mode="json") for p in self.get_projects()]
             self._persist_locked(incoming_projects)
+            current = self.get_projects()
+        if author is not None:
+            self.history.record(
+                author=author,
+                operation="bulk.replace",
+                summary=f"Replaced project list ({len(current)} projects)",
+                previous_state={"projects": prev_dump},
+                current_projects=current,
+            )
 
     def _persist_locked(self, projects: List[Project]):
         sanitized = self.sanitize_projects(projects)
@@ -100,13 +113,32 @@ class ProjectsDatabase:
         self._projects_storage = sanitized["active"]
         self._archived_projects_storage = sanitized["archived"]
 
-    def _mutate(self, fn: Callable[[List[Project]], T]) -> T:
-        """Runs `fn` on a deep copy of all projects under the lock and persists atomically."""
+    def _mutate(
+        self,
+        fn: Callable[[List[Project]], Tuple[T, Optional[dict]]],
+        author: Optional[HistoryAuthor] = None,
+    ) -> T:
+        """Runs `fn` on a deep copy of all projects under the lock and persists atomically.
+
+        `fn` returns `(result, history_meta)` where `history_meta` is recorded if `author` is given.
+        """
         with self._lock:
             working = [p.model_copy(deep=True) for p in self.get_projects()]
-            result = fn(working)
+            result, meta = fn(working)
             self._persist_locked(working)
-            return result
+            current = self.get_projects()
+        if author is not None and meta is not None:
+            self.history.record(
+                author=author,
+                operation=meta["operation"],
+                summary=meta["summary"],
+                previous_state=meta["previous_state"],
+                current_projects=current,
+                project_id=meta.get("project_id"),
+                project_name=meta.get("project_name"),
+                target_id=meta.get("target_id"),
+            )
+        return result
 
     # --- Granular operations ---
 
@@ -114,43 +146,208 @@ class ProjectsDatabase:
         with self._lock:
             return mutations.find_project(self.get_projects(), project_id).model_copy(deep=True)
 
-    def create_project(self, payload: ProjectCreate) -> Project:
-        return self._mutate(lambda ps: mutations.create_project(ps, payload))
+    def create_project(self, payload: ProjectCreate, author: Optional[HistoryAuthor] = None) -> Project:
+        def op(ps: List[Project]):
+            project = mutations.create_project(ps, payload)
+            return project, {
+                "operation": "project.create",
+                "summary": f"Created project '{project.name}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": project.id,
+                "previous_state": {"project_id": project.id},
+            }
+        return self._mutate(op, author=author)
 
-    def update_project(self, project_id: str, patch: ProjectPatch) -> Project:
-        return self._mutate(lambda ps: mutations.update_project(ps, project_id, patch))
+    def update_project(self, project_id: str, patch: ProjectPatch, author: Optional[HistoryAuthor] = None) -> Project:
+        def op(ps: List[Project]):
+            existing = mutations.find_project(ps, project_id)
+            prev_fields = {}
+            for field in patch.model_fields_set:
+                val = getattr(existing, field)
+                prev_fields[field] = val.value if isinstance(val, ProjectStatus) else val
+            project = mutations.update_project(ps, project_id, patch)
+            changed = ", ".join(sorted(prev_fields.keys()))
+            return project, {
+                "operation": "project.update",
+                "summary": f"Updated project '{project.name}' ({changed})",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": project.id,
+                "previous_state": {"project_id": project.id, "fields": prev_fields},
+            }
+        return self._mutate(op, author=author)
 
-    def delete_project(self, project_id: str) -> Project:
-        return self._mutate(lambda ps: mutations.delete_project(ps, project_id))
+    def delete_project(self, project_id: str, author: Optional[HistoryAuthor] = None) -> Project:
+        def op(ps: List[Project]):
+            idx = next((i for i, p in enumerate(ps) if p.id == project_id), None)
+            deleted = mutations.delete_project(ps, project_id)
+            return deleted, {
+                "operation": "project.delete",
+                "summary": f"Deleted project '{deleted.name}'",
+                "project_id": deleted.id,
+                "project_name": deleted.name,
+                "target_id": deleted.id,
+                "previous_state": {"project": deleted.model_dump(mode="json"), "index": idx or 0},
+            }
+        return self._mutate(op, author=author)
 
     def move_project(
         self,
         project_id: str,
         before: Optional[str] = None,
         status: Optional[ProjectStatus] = None,
+        author: Optional[HistoryAuthor] = None,
     ) -> Project:
-        return self._mutate(lambda ps: mutations.move_project(ps, project_id, before=before, status=status))
+        def op(ps: List[Project]):
+            idx = next((i for i, p in enumerate(ps) if p.id == project_id), None)
+            existing = mutations.find_project(ps, project_id)
+            old_status = existing.status.value
+            project = mutations.move_project(ps, project_id, before=before, status=status)
+            return project, {
+                "operation": "project.move",
+                "summary": f"Moved project '{project.name}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": project.id,
+                "previous_state": {"project_id": project.id, "index": idx or 0, "status": old_status},
+            }
+        return self._mutate(op, author=author)
 
-    def create_column(self, project_id: str, payload: ColumnCreate) -> Column:
-        return self._mutate(lambda ps: mutations.create_column(ps, project_id, payload))
+    def create_column(self, project_id: str, payload: ColumnCreate, author: Optional[HistoryAuthor] = None) -> Column:
+        def op(ps: List[Project]):
+            project = mutations.find_project(ps, project_id)
+            col = mutations.create_column(ps, project_id, payload)
+            return col, {
+                "operation": "column.create",
+                "summary": f"Added column '{col.title}' to '{project.name}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": col.id,
+                "previous_state": {"project_id": project.id, "column_id": col.id},
+            }
+        return self._mutate(op, author=author)
 
-    def update_column(self, project_id: str, column_id: str, patch: ColumnPatch) -> Column:
-        return self._mutate(lambda ps: mutations.update_column(ps, project_id, column_id, patch))
+    def update_column(
+        self, project_id: str, column_id: str, patch: ColumnPatch, author: Optional[HistoryAuthor] = None
+    ) -> Column:
+        def op(ps: List[Project]):
+            project = mutations.find_project(ps, project_id)
+            old_title = mutations.find_column(project, column_id).title
+            col = mutations.update_column(ps, project_id, column_id, patch)
+            return col, {
+                "operation": "column.update",
+                "summary": f"Renamed column '{old_title}' to '{col.title}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": col.id,
+                "previous_state": {"project_id": project.id, "column_id": col.id, "title": old_title},
+            }
+        return self._mutate(op, author=author)
 
-    def delete_column(self, project_id: str, column_id: str) -> Column:
-        return self._mutate(lambda ps: mutations.delete_column(ps, project_id, column_id))
+    def delete_column(self, project_id: str, column_id: str, author: Optional[HistoryAuthor] = None) -> Column:
+        def op(ps: List[Project]):
+            project = mutations.find_project(ps, project_id)
+            idx = next((i for i, c in enumerate(project.columns) if c.id == column_id), 0)
+            col = mutations.delete_column(ps, project_id, column_id)
+            return col, {
+                "operation": "column.delete",
+                "summary": f"Deleted column '{col.title}' from '{project.name}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": col.id,
+                "previous_state": {"project_id": project.id, "column": col.model_dump(mode="json"), "index": idx},
+            }
+        return self._mutate(op, author=author)
 
-    def move_column(self, project_id: str, column_id: str, before: Optional[str] = None) -> Column:
-        return self._mutate(lambda ps: mutations.move_column(ps, project_id, column_id, before=before))
+    def move_column(
+        self, project_id: str, column_id: str, before: Optional[str] = None, author: Optional[HistoryAuthor] = None
+    ) -> Column:
+        def op(ps: List[Project]):
+            project = mutations.find_project(ps, project_id)
+            idx = next((i for i, c in enumerate(project.columns) if c.id == column_id), 0)
+            col = mutations.move_column(ps, project_id, column_id, before=before)
+            return col, {
+                "operation": "column.move",
+                "summary": f"Reordered column '{col.title}' in '{project.name}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": col.id,
+                "previous_state": {"project_id": project.id, "column_id": col.id, "index": idx},
+            }
+        return self._mutate(op, author=author)
 
-    def create_task(self, project_id: str, column_id: str, payload: TaskCreate) -> Tuple[Project, Task]:
-        return self._mutate(lambda ps: mutations.create_task(ps, project_id, column_id, payload))
+    def create_task(
+        self, project_id: str, column_id: str, payload: TaskCreate, author: Optional[HistoryAuthor] = None
+    ) -> Tuple[Project, Task]:
+        def op(ps: List[Project]):
+            existing_proj = mutations.find_project(ps, project_id)
+            old_status = existing_proj.status.value
+            col = mutations.find_column(existing_proj, column_id)
+            col_title = col.title
+            project, task = mutations.create_task(ps, project_id, column_id, payload)
+            return (project, task), {
+                "operation": "task.create",
+                "summary": f"Created '{task.content}' in {col_title}",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": str(task.id),
+                "previous_state": {
+                    "project_id": project.id,
+                    "task_id": task.id,
+                    "project_status": old_status,
+                },
+            }
+        return self._mutate(op, author=author)
 
-    def update_task(self, project_id: str, task_id: int, patch: TaskPatch) -> Task:
-        return self._mutate(lambda ps: mutations.update_task(ps, project_id, task_id, patch))
+    def update_task(
+        self, project_id: str, task_id: int, patch: TaskPatch, author: Optional[HistoryAuthor] = None
+    ) -> Task:
+        def op(ps: List[Project]):
+            project = mutations.find_project(ps, project_id)
+            _, _, existing_task = mutations.find_task(project, task_id)
+            prev_fields = {}
+            for field in patch.model_fields_set:
+                val = getattr(existing_task, field)
+                if field == "checklist" and val is not None:
+                    prev_fields[field] = [i.model_dump(mode="json") for i in val]
+                else:
+                    prev_fields[field] = val
+            task = mutations.update_task(ps, project_id, task_id, patch)
+            return task, {
+                "operation": "task.update",
+                "summary": f"Updated '{task.content}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": str(task.id),
+                "previous_state": {
+                    "project_id": project.id,
+                    "task_id": task.id,
+                    "fields": prev_fields,
+                },
+            }
+        return self._mutate(op, author=author)
 
-    def delete_task(self, project_id: str, task_id: int) -> Task:
-        return self._mutate(lambda ps: mutations.delete_task(ps, project_id, task_id))
+    def delete_task(self, project_id: str, task_id: int, author: Optional[HistoryAuthor] = None) -> Task:
+        def op(ps: List[Project]):
+            project = mutations.find_project(ps, project_id)
+            col, idx, _ = mutations.find_task(project, task_id)
+            col_id = col.id if col is not None else None
+            deleted = mutations.delete_task(ps, project_id, task_id)
+            return deleted, {
+                "operation": "task.delete",
+                "summary": f"Deleted '{deleted.content}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": str(deleted.id),
+                "previous_state": {
+                    "project_id": project.id,
+                    "column_id": col_id,
+                    "index": idx,
+                    "task": deleted.model_dump(mode="json"),
+                },
+            }
+        return self._mutate(op, author=author)
 
     def move_task(
         self,
@@ -158,25 +355,132 @@ class ProjectsDatabase:
         task_id: int,
         target_column_id: str,
         before: Optional[int] = None,
+        author: Optional[HistoryAuthor] = None,
     ) -> Tuple[Project, Task]:
-        return self._mutate(
-            lambda ps: mutations.move_task(ps, project_id, task_id, target_column_id, before=before)
-        )
+        def op(ps: List[Project]):
+            project_before = mutations.find_project(ps, project_id)
+            old_status = project_before.status.value
+            src_col, old_idx, existing_task = mutations.find_task(project_before, task_id)
+            old_cid = src_col.id if src_col is not None else None
+            old_completed = existing_task.completedAt
+            dst_title = mutations.find_column(project_before, target_column_id).title
+            project, task = mutations.move_task(ps, project_id, task_id, target_column_id, before=before)
+            action = f"Reordered '{task.content}' in {dst_title}" if old_cid == target_column_id else f"Moved '{task.content}' to {dst_title}"
+            return (project, task), {
+                "operation": "task.move",
+                "summary": action,
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": str(task.id),
+                "previous_state": {
+                    "project_id": project.id,
+                    "task_id": task.id,
+                    "column_id": old_cid,
+                    "index": old_idx,
+                    "completedAt": old_completed,
+                    "project_status": old_status,
+                },
+            }
+        return self._mutate(op, author=author)
 
     def archive_tasks(
         self,
         project_id: str,
         task_ids: Optional[List[int]] = None,
         older_than_days: Optional[int] = None,
+        author: Optional[HistoryAuthor] = None,
     ) -> Tuple[Project, List[Task]]:
-        return self._mutate(
-            lambda ps: mutations.archive_project_tasks(
+        def op(ps: List[Project]):
+            project_before = mutations.find_project(ps, project_id)
+            done = next((c for c in project_before.columns if c.id == DONE_COLUMN_ID), None)
+            index_map = {t.id: i for i, t in enumerate(done.tasks)} if done else {}
+            project, archived = mutations.archive_project_tasks(
                 ps, project_id, task_ids=task_ids, older_than_days=older_than_days
             )
-        )
+            if not archived:
+                return (project, archived), None
+            return (project, archived), {
+                "operation": "task.archive",
+                "summary": f"Archived {len(archived)} task(s) in '{project.name}'",
+                "project_id": project.id,
+                "project_name": project.name,
+                "previous_state": {
+                    "project_id": project.id,
+                    "tasks": [
+                        {"task": t.model_dump(mode="json"), "index": index_map.get(t.id, 0)}
+                        for t in archived
+                    ],
+                },
+            }
+        return self._mutate(op, author=author)
 
-    def restore_task(self, project_id: str, task_id: int) -> Tuple[Project, Task]:
-        return self._mutate(lambda ps: mutations.restore_project_task(ps, project_id, task_id))
+    def restore_task(
+        self, project_id: str, task_id: int, author: Optional[HistoryAuthor] = None
+    ) -> Tuple[Project, Task]:
+        def op(ps: List[Project]):
+            project_before = mutations.find_project(ps, project_id)
+            arch_idx = next((i for i, t in enumerate(project_before.archivedTasks) if t.id == task_id), 0)
+            old_completed = (
+                project_before.archivedTasks[arch_idx].completedAt
+                if arch_idx < len(project_before.archivedTasks)
+                else None
+            )
+            project, task = mutations.restore_project_task(ps, project_id, task_id)
+            return (project, task), {
+                "operation": "task.restore",
+                "summary": f"Restored '{task.content}' from archive",
+                "project_id": project.id,
+                "project_name": project.name,
+                "target_id": str(task.id),
+                "previous_state": {
+                    "project_id": project.id,
+                    "task_id": task.id,
+                    "archived_index": arch_idx,
+                    "completedAt": old_completed,
+                },
+            }
+        return self._mutate(op, author=author)
+
+    # --- History undo & snapshot restore ---
+
+    def undo_operation(self, op_id: str, author: HistoryAuthor) -> Tuple[HistoryEntry, List[Project]]:
+        target = self.history.get_operation(op_id)
+        if target is None:
+            raise mutations.NotFoundError(f"History entry not found: {op_id}")
+        with self._lock:
+            prev_dump = [p.model_dump(mode="json") for p in self.get_projects()]
+            working = [p.model_copy(deep=True) for p in self.get_projects()]
+            apply_undo(working, target)
+            self._persist_locked(working)
+            current = self.get_projects()
+        self.history.mark_undone(op_id)
+        entry = self.history.record(
+            author=author,
+            operation="history.undo",
+            summary=f"Undid: {target.summary}",
+            previous_state={"projects": prev_dump},
+            current_projects=current,
+            project_id=target.project_id,
+            project_name=target.project_name,
+            target_id=op_id,
+        )
+        return entry, current
+
+    def restore_snapshot(self, snapshot_id: str, author: HistoryAuthor) -> Tuple[HistoryEntry, List[Project]]:
+        restored = self.history.load_snapshot(snapshot_id)
+        with self._lock:
+            prev_dump = [p.model_dump(mode="json") for p in self.get_projects()]
+            self._persist_locked(restored)
+            current = self.get_projects()
+        entry = self.history.record(
+            author=author,
+            operation="history.restore",
+            summary=f"Restored snapshot {snapshot_id}",
+            previous_state={"projects": prev_dump},
+            current_projects=current,
+            target_id=snapshot_id,
+        )
+        return entry, current
 
     def sanitize_projects(self, projects: List[Project]) -> dict[str, List[Project]]:
         """Splits projects into archived and non-archived (active / not started)."""

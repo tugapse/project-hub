@@ -7,6 +7,7 @@ import { ThemeService } from './core/services/theme.service';
 import { ProjectStore } from './core/state/project.store';
 import { SettingsStore } from './core/state/settings.store';
 import { DeviceApproveComponent } from './features/device-approve/device-approve.component';
+import { HistoryModalComponent } from './features/history-modal/history-modal.component';
 import { LoginComponent } from './features/login/login.component';
 import { MainViewComponent } from './features/main-view/main-view.component';
 import { SettingsModalComponent } from './features/settings-modal/settings-modal.component';
@@ -25,6 +26,7 @@ import { ConfirmDialogComponent } from './shared/confirm-dialog/confirm-dialog.c
     DeviceApproveComponent,
     ConfirmDialogComponent,
     SettingsModalComponent,
+    HistoryModalComponent,
   ],
   templateUrl: './app.html',
   styleUrls: ['./app.css'],
@@ -42,6 +44,7 @@ export class AppComponent implements OnInit {
   /** Copy of the task being edited in the modal; null when the modal is closed. */
   readonly editingTask = signal<Task | null>(null);
   readonly showSettings = signal(false);
+  readonly showHistory = signal(false);
 
   constructor() {
     // (Re)load the settings and projects every time the user becomes authenticated.

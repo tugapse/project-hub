@@ -26,6 +26,7 @@
         @if (store.currentProject(); as project) {
           <app-main-view class="main-content" [currentProject]="project" [syncState]="store.syncState()"
             [isDarkMode]="theme.isDarkMode()" (themeToggled)="settings.toggleTheme()"
+            (historyOpened)="showHistory.set(true)"
             (settingsOpened)="showSettings.set(true)"
             (taskRestored)="store.restoreTask(project, $event)"
             (tasksArchived)="store.archiveTasks(project, $event)"
@@ -43,6 +44,11 @@
         @if (showSettings()) {
           <app-settings-modal [settings]="settings.settings()" (saved)="settings.update($event); showSettings.set(false)"
             (closed)="showSettings.set(false)"></app-settings-modal>
+        }
+
+        @if (showHistory()) {
+          <app-history-modal (projectsRestored)="store.replaceAll($event)"
+            (closed)="showHistory.set(false)"></app-history-modal>
         }
       </div>
     }
