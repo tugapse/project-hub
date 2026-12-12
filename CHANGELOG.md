@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-12
+
+### Added
+- **Mobile view (`≤ 768px`).** Column tab bar (`To Do`, `Doing`, `Done` with counts) showing one full-width column at a time, slide-over drawer sidebar with backdrop (collapsed by default on mobile and auto-closing on project selection), compact responsive header, stacked conflict modal, and a quick-move column bar inside the task detail modal.
+
 ## [0.5.1] - 2026-12-12
 
 ### Changed
