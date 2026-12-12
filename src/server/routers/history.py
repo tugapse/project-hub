@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from ..security import Principal, require_auth, user_database
+from ..security import Principal, require_auth, sync_manager, user_database
 from ..services.database import DatabaseError, ProjectsDatabase
 from ..services.history import HistoryListResponse, HistoryRestoreResponse, author_from_principal
 from ..services.mutations import NotFoundError
@@ -28,6 +28,11 @@ def undo_operation(
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    if sync_manager.is_offline_shadow(principal.user.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="History undo is unavailable while the Shadow server is offline. Reconnect to the Main server first.",
+        )
     try:
         entry, projects = database.undo_operation(op_id, author=author_from_principal(principal))
     except NotFoundError as e:
@@ -45,6 +50,11 @@ def restore_snapshot(
     principal: Principal = Depends(require_auth),
     database: ProjectsDatabase = Depends(user_database),
 ):
+    if sync_manager.is_offline_shadow(principal.user.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Snapshot restore is unavailable while the Shadow server is offline. Reconnect to the Main server first.",
+        )
     try:
         entry, projects = database.restore_snapshot(snapshot_id, author=author_from_principal(principal))
     except NotFoundError as e:

@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { HeaderComponent } from '../header/header.component';
 import { BoardComponent, TaskMoveEvent } from '../board/board.component';
-import { Column, Project, ProjectStatus, SyncState, Task } from '../../core/models';
+import { Column, Project, ProjectStatus, ShadowSyncState, SyncState, Task } from '../../core/models';
 
 @Component({
   selector: 'app-main-view',
@@ -13,6 +13,7 @@ import { Column, Project, ProjectStatus, SyncState, Task } from '../../core/mode
 export class MainViewComponent {
   @Input() currentProject: Project | null = null;
   @Input() syncState: SyncState = 'synced';
+  @Input() shadowSync: ShadowSyncState | null = null;
   @Input() isDarkMode = false;
 
   @Output() taskAdded = new EventEmitter<{ column: Column; content: string }>();
@@ -23,6 +24,8 @@ export class MainViewComponent {
   @Output() themeToggled = new EventEmitter<void>();
   @Output() historyOpened = new EventEmitter<void>();
   @Output() settingsOpened = new EventEmitter<void>();
+  @Output() shadowSyncTriggered = new EventEmitter<void>();
+  @Output() shadowConflictsOpened = new EventEmitter<void>();
   @Output() taskRestored = new EventEmitter<Task>();
   @Output() tasksArchived = new EventEmitter<Task[]>();
 }

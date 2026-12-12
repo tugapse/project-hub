@@ -7,6 +7,8 @@ import {
   HistoryRestoreResponse,
   Project,
   ProjectStatus,
+  ShadowSyncConflict,
+  ShadowSyncState,
   Task,
   UserSettings,
 } from '../models';
@@ -56,6 +58,7 @@ export class ApiService {
   private readonly API_URL = 'api/projects';
   private readonly SETTINGS_URL = 'api/settings';
   private readonly HISTORY_URL = 'api/history';
+  private readonly SYNC_URL = 'api/sync';
 
   // --- Projects ---
 
@@ -197,6 +200,30 @@ export class ApiService {
 
   saveSettings(settings: UserSettings) {
     return this.http.put<UserSettings>(this.SETTINGS_URL, settings);
+  }
+
+  // --- Shadow Sync ---
+
+  getShadowSyncStatus(): Observable<ShadowSyncState> {
+    return this.http.get<ShadowSyncState>(`${this.SYNC_URL}/status`);
+  }
+
+  triggerShadowSync(): Observable<ShadowSyncState> {
+    return this.http.post<ShadowSyncState>(`${this.SYNC_URL}/now`, {});
+  }
+
+  getShadowSyncConflicts(): Observable<ShadowSyncConflict[]> {
+    return this.http.get<ShadowSyncConflict[]>(`${this.SYNC_URL}/conflicts`);
+  }
+
+  resolveShadowSyncConflict(
+    conflictId: string,
+    resolution: 'keep_local' | 'keep_server',
+  ): Observable<ShadowSyncState> {
+    return this.http.post<ShadowSyncState>(
+      `${this.SYNC_URL}/conflicts/${encodeURIComponent(conflictId)}/resolve`,
+      { resolution },
+    );
   }
 
   // --- Helpers ---

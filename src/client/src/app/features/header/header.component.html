@@ -22,14 +22,55 @@
         </div>
       }
     </div>
-    <div class="status-pill" *ngIf="syncState" [ngClass]="syncState" [title]="syncState === 'error' ? 'An error occurred during sync' : null">
-      <span class="dot"></span>
-      <ng-container [ngSwitch]="syncState">
-        <span *ngSwitchCase="'syncing'">Syncing...</span>
-        <span *ngSwitchCase="'synced'">System Synced</span>
-        <span *ngSwitchCase="'error'">Sync Error</span>
-        <span *ngSwitchDefault>System Synced</span>
-      </ng-container>
+    <div class="status-row">
+      <div class="status-pill" *ngIf="syncState" [ngClass]="syncState" [title]="syncState === 'error' ? 'An error occurred during sync' : null">
+        <span class="dot"></span>
+        <ng-container [ngSwitch]="syncState">
+          <span *ngSwitchCase="'syncing'">Syncing...</span>
+          <span *ngSwitchCase="'synced'">System Synced</span>
+          <span *ngSwitchCase="'error'">Sync Error</span>
+          <span *ngSwitchDefault>System Synced</span>
+        </ng-container>
+      </div>
+
+      @if (shadowSync?.linked) {
+        <button
+          type="button"
+          class="status-pill shadow-pill"
+          [ngClass]="'shadow-' + shadowSync!.status"
+          [title]="shadowTooltip()"
+          (click)="shadowSyncTriggered.emit()"
+        >
+          <span class="dot"></span>
+          @switch (shadowSync!.status) {
+            @case ('syncing') {
+              <span>Shadow · Syncing...</span>
+            }
+            @case ('offline') {
+              <span>Offline{{ shadowSync!.pending_count > 0 ? ' · ' + shadowSync!.pending_count + ' pending' : '' }}</span>
+            }
+            @case ('conflict') {
+              <span>Shadow · Conflict</span>
+            }
+            @case ('error') {
+              <span>Shadow · Sync Error</span>
+            }
+            @default {
+              <span>Shadow · Synced{{ shadowSync!.pending_count > 0 ? ' · ' + shadowSync!.pending_count + ' pending' : '' }}</span>
+            }
+          }
+        </button>
+
+        @if (shadowSync!.conflict_count > 0) {
+          <button
+            type="button"
+            class="conflict-pill-btn"
+            (click)="shadowConflictsOpened.emit()"
+          >
+            {{ shadowSync!.conflict_count }} Sync {{ shadowSync!.conflict_count === 1 ? 'Conflict' : 'Conflicts' }}
+          </button>
+        }
+      }
     </div>
   </div>
   <div class="header-right">
