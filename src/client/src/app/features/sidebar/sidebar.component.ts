@@ -43,7 +43,8 @@ export class SidebarComponent {
   @Output() projectSelected = new EventEmitter<Project>();
   @Output() projectAdded = new EventEmitter<string>();
   @Output() projectDeleted = new EventEmitter<Project>();
-  @Output() projectUpdated = new EventEmitter<void>();
+  @Output() projectRenamed = new EventEmitter<{ project: Project; name: string }>();
+  @Output() projectMoved = new EventEmitter<{ project: Project; beforeId: string | null; status: ProjectStatus }>();
   @Output() projectStatusChanged = new EventEmitter<{ project: Project; status: ProjectStatus }>();
 
   newProjectName = '';
@@ -86,8 +87,11 @@ export class SidebarComponent {
     }
   }
 
-  updateProject() {
-    this.projectUpdated.emit();
+  renameProject(project: Project, newName: string) {
+    const trimmed = newName.trim();
+    if (trimmed && trimmed !== project.name) {
+      this.projectRenamed.emit({ project, name: trimmed });
+    }
   }
 
   async deleteProject(project: Project, event: MouseEvent) {
@@ -107,9 +111,9 @@ export class SidebarComponent {
   }
 
   finishEditing(project: Project, newName: string) {
-    if (this.editingProject && newName.trim() && newName.trim() !== project.name) {
-      project.name = newName.trim();
-      this.projectUpdated.emit();
+    const trimmed = newName.trim();
+    if (this.editingProject && trimmed && trimmed !== project.name) {
+      this.projectRenamed.emit({ project, name: trimmed });
     }
     this.editingProject = null;
   }
@@ -151,13 +155,10 @@ export class SidebarComponent {
     const visibleStatuses = groups.map((g) => g.status);
     const others = this.projects.filter((p) => !visibleStatuses.includes(p.status));
     const newList = [...visibleStatuses.flatMap((status) => lists.get(status)!), ...others];
-    this.projects.splice(0, this.projects.length, ...newList);
 
     const moved: Project = event.item.data;
-    if (moved.status !== targetStatus) {
-      this.projectStatusChanged.emit({ project: moved, status: targetStatus });
-    } else {
-      this.projectUpdated.emit();
-    }
+    const movedIdx = newList.findIndex((p) => p.id === moved.id);
+    const beforeId = movedIdx !== -1 && movedIdx + 1 < newList.length ? newList[movedIdx + 1].id : null;
+    this.projectMoved.emit({ project: moved, beforeId, status: targetStatus });
   }
 }

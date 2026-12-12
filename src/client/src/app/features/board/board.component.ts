@@ -1,13 +1,14 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { DragDropModule } from '@angular/cdk/drag-drop';
-import {
-  CdkDragDrop,
-  moveItemInArray,
-  transferArrayItem,
-} from '@angular/cdk/drag-drop';
+import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { ColumnComponent } from './column/column.component';
 import { Project, Task, Column } from '../../core/models';
+
+export interface TaskMoveEvent {
+  task: Task;
+  targetColumnId: string;
+  beforeTaskId: number | null;
+}
 
 @Component({
   selector: 'app-board',
@@ -20,12 +21,11 @@ export class BoardComponent {
   @Input() currentProject: Project | null = null;
 
   @Output() taskOpened = new EventEmitter<Task>();
+  @Output() taskAdded = new EventEmitter<{ column: Column; content: string }>();
+  @Output() taskMoved = new EventEmitter<TaskMoveEvent>();
   @Output() taskDeleted = new EventEmitter<{ column: Column; task: Task }>();
   @Output() taskRestored = new EventEmitter<Task>();
   @Output() tasksArchived = new EventEmitter<Task[]>();
-  @Output() stateChanged = new EventEmitter<void>(); // New consolidated event
-
-  // --- Event Emitters ---
 
   openTaskPopup(task: Task) {
     this.taskOpened.emit(task);
@@ -35,23 +35,23 @@ export class BoardComponent {
     this.taskDeleted.emit(event);
   }
 
-  // --- Board Logic ---
+  drop(event: CdkDragDrop<Task[]>, targetColumn: Column) {
+    const sameContainer = event.previousContainer === event.container;
+    if (sameContainer && event.previousIndex === event.currentIndex) return;
 
-  drop(event: CdkDragDrop<Task[]>) {
-    if (event.previousContainer === event.container) {
-      moveItemInArray(
-        event.container.data,
-        event.previousIndex,
-        event.currentIndex
-      );
-    } else {
-      transferArrayItem(
-        event.previousContainer.data,
-        event.container.data,
-        event.previousIndex,
-        event.currentIndex
-      );
+    const movedTask = event.previousContainer.data[event.previousIndex];
+    if (!movedTask) return;
+
+    const targetList = [...event.container.data];
+    if (sameContainer) {
+      targetList.splice(event.previousIndex, 1);
     }
-    this.stateChanged.emit();
+    const beforeTaskId = targetList[event.currentIndex]?.id ?? null;
+
+    this.taskMoved.emit({
+      task: movedTask,
+      targetColumnId: targetColumn.id,
+      beforeTaskId,
+    });
   }
 }

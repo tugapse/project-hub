@@ -103,10 +103,52 @@ def get_projects(base_url: str, token: str) -> list[dict]:
     return request(base_url, "GET", "/api/projects", token=token)
 
 
+def create_project(base_url: str, token: str, name: str) -> dict:
+    return request(base_url, "POST", "/api/projects", {"name": name}, token=token)
+
+
+def add_task(base_url: str, token: str, project_id: str, column_id: str, content: str) -> dict:
+    return request(
+        base_url,
+        "POST",
+        f"/api/projects/{project_id}/columns/{column_id}/tasks",
+        {"content": content},
+        token=token,
+    )
+
+
+def move_task(base_url: str, token: str, project_id: str, task_id: int, column_id: str, before: int | None = None) -> dict:
+    return request(
+        base_url,
+        "POST",
+        f"/api/projects/{project_id}/tasks/{task_id}/move",
+        {"column": column_id, "before": before},
+        token=token,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default=os.getenv("PROJECT_HUB_URL", "http://localhost:9998/"))
-    parser.add_argument("command", choices=["login", "projects", "logout"])
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("login")
+    sub.add_parser("logout")
+    sub.add_parser("projects")
+
+    p_create = sub.add_parser("create-project")
+    p_create.add_argument("name")
+
+    p_add = sub.add_parser("add-task")
+    p_add.add_argument("project_id")
+    p_add.add_argument("content")
+    p_add.add_argument("--column", default="todo")
+
+    p_move = sub.add_parser("move-task")
+    p_move.add_argument("project_id")
+    p_move.add_argument("task_id", type=int)
+    p_move.add_argument("column")
+    p_move.add_argument("--before", type=int, default=None)
+
     args = parser.parse_args()
 
     if args.command == "login":
@@ -117,15 +159,25 @@ def main():
         TOKEN_FILE.unlink(missing_ok=True)
         print("Token removed locally. Revoke it on the server with: python -m server tokens revoke <id>")
     else:
+        token = load_token()
         try:
-            projects = get_projects(args.url, load_token())
+            if args.command == "projects":
+                for p in get_projects(args.url, token):
+                    tasks = sum(len(c["tasks"]) for c in p["columns"])
+                    print(f"- {p['name']} (id={p['id']}) [{p['status']}] ({tasks} tasks)")
+            elif args.command == "create-project":
+                p = create_project(args.url, token, args.name)
+                print(f"Created project {p['name']} (id={p['id']})")
+            elif args.command == "add-task":
+                t = add_task(args.url, token, args.project_id, args.column, args.content)
+                print(f"Created task {t['id']}: {t['content']}")
+            elif args.command == "move-task":
+                t = move_task(args.url, token, args.project_id, args.task_id, args.column, args.before)
+                print(f"Moved task {t['id']} to {args.column}")
         except ApiError as e:
             if e.status == 401:
                 sys.exit("❌ Token invalid or revoked. Run login again.")
             raise
-        for p in projects:
-            tasks = sum(len(c["tasks"]) for c in p["columns"])
-            print(f"- {p['name']} [{p['status']}] ({tasks} tasks)")
 
 
 if __name__ == "__main__":

@@ -21,8 +21,8 @@ export class ColumnComponent {
   @Input() archivedTasks: Task[] | null = null;
 
   @Output() taskOpened = new EventEmitter<Task>();
+  @Output() taskAdded = new EventEmitter<{ column: Column; content: string }>();
   @Output() taskDeleted = new EventEmitter<{ column: Column; task: Task }>();
-  @Output() stateChanged = new EventEmitter<void>();
   @Output() cdkDropListDropped = new EventEmitter<CdkDragDrop<Task[]>>();
   @Output() taskRestored = new EventEmitter<Task>();
   /** Done tasks to archive now (one, or the whole column). */
@@ -42,13 +42,7 @@ export class ColumnComponent {
       message: `Are you sure you want to delete task "${task.content}"?`,
     });
     if (!confirmed) return;
-    const archivedIndex = this.archivedTasks?.indexOf(task) ?? -1;
-    if (archivedIndex !== -1) {
-      this.archivedTasks!.splice(archivedIndex, 1);
-      this.stateChanged.emit();
-    } else {
-      this.taskDeleted.emit({ column, task });
-    }
+    this.taskDeleted.emit({ column, task });
   }
 
   async archiveAll() {
@@ -64,20 +58,10 @@ export class ColumnComponent {
   }
 
   addTask(inputElement: HTMLInputElement) {
-    const content = inputElement.value;
-    if (content.trim() && this.column) {
-      this.column.tasks.push({
-        id: Date.now(),
-        content,
-        description: '',
-        color: '#475569',
-        icon: '',
-        checklistTitle: 'Todos :',
-        checklist: [],
-        notes: '',
-      });
+    const content = inputElement.value.trim();
+    if (content && this.column) {
+      this.taskAdded.emit({ column: this.column, content });
       inputElement.value = '';
-      this.stateChanged.emit();
     }
   }
 }

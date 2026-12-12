@@ -10,7 +10,8 @@
 
   <app-board
     [currentProject]="currentProject"
-    (stateChanged)="boardChanged.emit()"
+    (taskAdded)="taskAdded.emit($event)"
+    (taskMoved)="taskMoved.emit($event)"
     (taskOpened)="taskOpened.emit($event)"
     (taskDeleted)="taskDeleted.emit($event)"
     (taskRestored)="taskRestored.emit($event)"

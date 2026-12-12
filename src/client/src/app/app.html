@@ -19,7 +19,8 @@
         <app-sidebar [isCollapsed]="isSidebarCollapsed()" [projects]="store.projects()"
           [currentProject]="store.currentProject()" (projectSelected)="store.select($event)"
           (projectAdded)="store.add($event)" (projectDeleted)="store.delete($event)"
-          (projectUpdated)="store.save()"
+          (projectRenamed)="store.rename($event.project, $event.name)"
+          (projectMoved)="store.moveProject($event.project, $event.beforeId, $event.status)"
           (projectStatusChanged)="store.setStatus($event.project, $event.status)"></app-sidebar>
 
         @if (store.currentProject(); as project) {
@@ -27,10 +28,12 @@
             [isDarkMode]="theme.isDarkMode()" (themeToggled)="settings.toggleTheme()"
             (settingsOpened)="showSettings.set(true)"
             (taskRestored)="store.restoreTask(project, $event)"
-            (tasksArchived)="store.archiveTasks(project, $event)" (boardChanged)="store.boardChanged()"
+            (tasksArchived)="store.archiveTasks(project, $event)"
+            (taskAdded)="store.addTask(project, $event.column, $event.content)"
+            (taskMoved)="store.moveTask(project, $event.task, $event.targetColumnId, $event.beforeTaskId)"
             (statusChanged)="store.setStatus(project, $event)"
             (taskOpened)="openTask($event)"
-            (taskDeleted)="store.deleteTask($event.column, $event.task)"></app-main-view>
+            (taskDeleted)="store.deleteTask(project, $event.task)"></app-main-view>
         }
 
         <task-modal [showPopup]="editingTask() !== null" [editingTask]="editingTask()"
