@@ -33,6 +33,25 @@ class ConflictError(Exception):
     """Raised when an operation conflicts with existing state (e.g. duplicate id)."""
 
 
+class RevisionConflictError(Exception):
+    """Raised when `If-Match` revision does not match the current server revision."""
+
+    def __init__(self, expected: int, actual: int, current: dict):
+        super().__init__(f"Revision conflict: expected {expected}, current is {actual}")
+        self.expected = expected
+        self.actual = actual
+        self.current = current
+
+
+def _check_revision(entity, expected_revision: Optional[int]) -> None:
+    if expected_revision is not None and entity.revision != expected_revision:
+        raise RevisionConflictError(
+            expected=expected_revision,
+            actual=entity.revision,
+            current=entity.model_dump(mode="json"),
+        )
+
+
 def _next_project_id(projects: List[Project]) -> str:
     existing = {p.id for p in projects}
     candidate = int(time.time() * 1000)
@@ -116,8 +135,14 @@ def create_project(projects: List[Project], payload: ProjectCreate) -> Project:
     return project
 
 
-def update_project(projects: List[Project], project_id: str, patch: ProjectPatch) -> Project:
+def update_project(
+    projects: List[Project],
+    project_id: str,
+    patch: ProjectPatch,
+    expected_revision: Optional[int] = None,
+) -> Project:
     project = find_project(projects, project_id)
+    _check_revision(project, expected_revision)
     fields = patch.model_fields_set
     if "name" in fields and patch.name is not None:
         name = patch.name.strip()
@@ -126,12 +151,18 @@ def update_project(projects: List[Project], project_id: str, patch: ProjectPatch
         project.name = name
     if "status" in fields and patch.status is not None:
         project.status = patch.status
+    project.revision += 1
     return project
 
 
-def delete_project(projects: List[Project], project_id: str) -> Project:
+def delete_project(
+    projects: List[Project],
+    project_id: str,
+    expected_revision: Optional[int] = None,
+) -> Project:
     for idx, project in enumerate(projects):
         if project.id == project_id:
+            _check_revision(project, expected_revision)
             return projects.pop(idx)
     raise NotFoundError(f"Project not found: {project_id}")
 
@@ -141,10 +172,12 @@ def move_project(
     project_id: str,
     before: Optional[str] = None,
     status: Optional[ProjectStatus] = None,
+    expected_revision: Optional[int] = None,
 ) -> Project:
     idx = next((i for i, p in enumerate(projects) if p.id == project_id), None)
     if idx is None:
         raise NotFoundError(f"Project not found: {project_id}")
+    _check_revision(projects[idx], expected_revision)
     project = projects.pop(idx)
     if status is not None:
         project.status = status
@@ -152,6 +185,7 @@ def move_project(
         projects.insert(idx, project)
     else:
         insert_before(projects, project, before, key=lambda p: p.id)
+    project.revision += 1
     return project
 
 
@@ -167,6 +201,7 @@ def create_column(projects: List[Project], project_id: str, payload: ColumnCreat
         raise ConflictError(f"Column already exists: {cid}")
     col = Column(id=cid, title=title, tasks=[])
     project.columns.append(col)
+    project.revision += 1
     return col
 
 
@@ -178,6 +213,7 @@ def update_column(projects: List[Project], project_id: str, column_id: str, patc
         if not title:
             raise ValueError("Column title cannot be empty")
         col.title = title
+    project.revision += 1
     return col
 
 
@@ -185,6 +221,7 @@ def delete_column(projects: List[Project], project_id: str, column_id: str) -> C
     project = find_project(projects, project_id)
     for idx, col in enumerate(project.columns):
         if col.id == column_id:
+            project.revision += 1
             return project.columns.pop(idx)
     raise NotFoundError(f"Column not found: {column_id}")
 
@@ -199,6 +236,7 @@ def move_column(projects: List[Project], project_id: str, column_id: str, before
         project.columns.insert(idx, col)
     else:
         insert_before(project.columns, col, before, key=lambda c: c.id)
+    project.revision += 1
     return col
 
 
@@ -231,9 +269,16 @@ def create_task(projects: List[Project], project_id: str, column_id: str, payloa
     return project, task
 
 
-def update_task(projects: List[Project], project_id: str, task_id: int, patch: TaskPatch) -> Task:
+def update_task(
+    projects: List[Project],
+    project_id: str,
+    task_id: int,
+    patch: TaskPatch,
+    expected_revision: Optional[int] = None,
+) -> Task:
     project = find_project(projects, project_id)
     _, _, task = find_task(project, task_id)
+    _check_revision(task, expected_revision)
     fields = patch.model_fields_set
     if "content" in fields and patch.content is not None:
         content = patch.content.strip()
@@ -243,12 +288,19 @@ def update_task(projects: List[Project], project_id: str, task_id: int, patch: T
     for field in ("description", "color", "icon", "checklistTitle", "checklist", "notes", "completedAt"):
         if field in fields:
             setattr(task, field, getattr(patch, field))
+    task.revision += 1
     return task
 
 
-def delete_task(projects: List[Project], project_id: str, task_id: int) -> Task:
+def delete_task(
+    projects: List[Project],
+    project_id: str,
+    task_id: int,
+    expected_revision: Optional[int] = None,
+) -> Task:
     project = find_project(projects, project_id)
-    col, idx, _ = find_task(project, task_id)
+    col, idx, task = find_task(project, task_id)
+    _check_revision(task, expected_revision)
     if col is not None:
         return col.tasks.pop(idx)
     return project.archivedTasks.pop(idx)
@@ -260,10 +312,12 @@ def move_task(
     task_id: int,
     target_column_id: str,
     before: Optional[int] = None,
+    expected_revision: Optional[int] = None,
 ) -> Tuple[Project, Task]:
     project = find_project(projects, project_id)
     target_col = find_column(project, target_column_id)
-    source_col, idx, _ = find_task(project, task_id)
+    source_col, idx, existing = find_task(project, task_id)
+    _check_revision(existing, expected_revision)
     if source_col is not None:
         task = source_col.tasks.pop(idx)
     else:
@@ -276,6 +330,7 @@ def move_task(
 
     sync_task_completion(task, target_col.id)
     maybe_activate_project(project)
+    task.revision += 1
     return project, task
 
 
@@ -287,6 +342,8 @@ def archive_project_tasks(
 ) -> Tuple[Project, List[Task]]:
     project = find_project(projects, project_id)
     archived = archive_done_tasks(project, task_ids=task_ids, older_than_days=older_than_days)
+    for t in archived:
+        t.revision += 1
     return project, archived
 
 
@@ -295,4 +352,5 @@ def restore_project_task(projects: List[Project], project_id: str, task_id: int)
     task = restore_archived_task(project, task_id)
     if task is None:
         raise NotFoundError(f"Archived task not found: {task_id}")
+    task.revision += 1
     return project, task

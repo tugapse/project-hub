@@ -30,7 +30,14 @@ class ApiError(Exception):
         self.body = body
 
 
-def request(base_url: str, method: str, path: str, body=None, token: str | None = None):
+def request(
+    base_url: str,
+    method: str,
+    path: str,
+    body=None,
+    token: str | None = None,
+    if_match: int | None = None,
+):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(base_url.rstrip("/") + path, data=data, method=method)
     req.add_header("Accept", "application/json")
@@ -38,6 +45,8 @@ def request(base_url: str, method: str, path: str, body=None, token: str | None 
         req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    if if_match is not None:
+        req.add_header("If-Match", f'"{if_match}"')
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             raw = resp.read()
@@ -117,13 +126,40 @@ def add_task(base_url: str, token: str, project_id: str, column_id: str, content
     )
 
 
-def move_task(base_url: str, token: str, project_id: str, task_id: int, column_id: str, before: int | None = None) -> dict:
+def move_task(
+    base_url: str,
+    token: str,
+    project_id: str,
+    task_id: int,
+    column_id: str,
+    before: int | None = None,
+    revision: int | None = None,
+) -> dict:
     return request(
         base_url,
         "POST",
         f"/api/projects/{project_id}/tasks/{task_id}/move",
         {"column": column_id, "before": before},
         token=token,
+        if_match=revision,
+    )
+
+
+def update_task(
+    base_url: str,
+    token: str,
+    project_id: str,
+    task_id: int,
+    patch: dict,
+    revision: int | None = None,
+) -> dict:
+    return request(
+        base_url,
+        "PATCH",
+        f"/api/projects/{project_id}/tasks/{task_id}",
+        patch,
+        token=token,
+        if_match=revision,
     )
 
 
@@ -148,6 +184,14 @@ def main():
     p_move.add_argument("task_id", type=int)
     p_move.add_argument("column")
     p_move.add_argument("--before", type=int, default=None)
+    p_move.add_argument("--revision", type=int, default=None)
+
+    p_update = sub.add_parser("update-task")
+    p_update.add_argument("project_id")
+    p_update.add_argument("task_id", type=int)
+    p_update.add_argument("--content", default=None)
+    p_update.add_argument("--description", default=None)
+    p_update.add_argument("--revision", type=int, default=None)
 
     args = parser.parse_args()
 
@@ -172,11 +216,17 @@ def main():
                 t = add_task(args.url, token, args.project_id, args.column, args.content)
                 print(f"Created task {t['id']}: {t['content']}")
             elif args.command == "move-task":
-                t = move_task(args.url, token, args.project_id, args.task_id, args.column, args.before)
-                print(f"Moved task {t['id']} to {args.column}")
+                t = move_task(args.url, token, args.project_id, args.task_id, args.column, args.before, args.revision)
+                print(f"Moved task {t['id']} to {args.column} (rev {t.get('revision')})")
+            elif args.command == "update-task":
+                patch = {k: v for k, v in {"content": args.content, "description": args.description}.items() if v is not None}
+                t = update_task(args.url, token, args.project_id, args.task_id, patch, args.revision)
+                print(f"Updated task {t['id']} (rev {t.get('revision')})")
         except ApiError as e:
             if e.status == 401:
                 sys.exit("❌ Token invalid or revoked. Run login again.")
+            if e.status == 409 and isinstance(e.body, dict) and e.body.get("code") == "revision_conflict":
+                sys.exit(f"❌ Conflict: {e.body.get('detail')} (current value: {e.body.get('current')})")
             raise
 
 

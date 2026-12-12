@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subject, catchError, concatMap, map, of } from 'rxjs';
@@ -12,11 +13,24 @@ import { SettingsStore } from './settings.store';
 const LAST_PROJECT_KEY = 'last-project-id';
 /** How often open tabs look for done tasks to archive. */
 const ARCHIVE_CHECK_MS = 60 * 60 * 1000;
+/** How often open tabs silently pull fresh state from the server. */
+const REFRESH_INTERVAL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface SyncConflict {
+  kind: 'task' | 'project';
+  label: string;
+  action: string;
+  serverSummary: string;
+  localSummary: string;
+  keepServer: () => void;
+  retryForce: () => void;
+}
 
 interface PendingMutation {
   run: () => Observable<unknown>;
   onSuccess?: (result: unknown) => void;
+  onConflict?: (current: unknown) => SyncConflict;
   rollback: () => void;
 }
 
@@ -24,8 +38,8 @@ interface PendingMutation {
  * Single source of truth for projects and their sync state.
  *
  * Each action applies an optimistic update locally and queues its granular API
- * request in order. If a request fails, the local state rolls back to the
- * snapshot captured before that action.
+ * request in order with `If-Match` revision headers. On 409 conflict, the local
+ * view updates to the server's latest version and surfaces a conflict choice.
  */
 @Injectable({ providedIn: 'root' })
 export class ProjectStore {
@@ -36,6 +50,7 @@ export class ProjectStore {
   readonly projects = signal<Project[]>([]);
   readonly currentProject = signal<Project | null>(null);
   readonly syncState = signal<SyncState>('synced');
+  readonly conflict = signal<SyncConflict | null>(null);
   /** True once the signed-in user's projects arrived from the server. */
   private readonly loaded = signal(false);
 
@@ -52,20 +67,34 @@ export class ProjectStore {
         untracked(() => this.archiveDoneTasks());
       }
     });
-    const timer = setInterval(() => this.archiveDoneTasks(), ARCHIVE_CHECK_MS);
-    destroyRef.onDestroy(() => clearInterval(timer));
+    const archiveTimer = setInterval(() => this.archiveDoneTasks(), ARCHIVE_CHECK_MS);
+    const refreshTimer = setInterval(() => this.refresh(), REFRESH_INTERVAL_MS);
+
+    const onFocus = () => this.refresh();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') this.refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    destroyRef.onDestroy(() => {
+      clearInterval(archiveTimer);
+      clearInterval(refreshTimer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    });
 
     this.mutations$
       .pipe(
         concatMap((mutation) =>
           mutation.run().pipe(
-            map((result) => ({ ok: true as const, result, mutation })),
-            catchError(() => of({ ok: false as const, result: null, mutation })),
+            map((result) => ({ ok: true as const, result, error: null, mutation })),
+            catchError((error) => of({ ok: false as const, result: null, error, mutation })),
           ),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ ok, result, mutation }) => {
+      .subscribe(({ ok, result, error, mutation }) => {
         this.inFlight = Math.max(0, this.inFlight - 1);
         if (ok) {
           mutation.onSuccess?.(result);
@@ -74,7 +103,17 @@ export class ProjectStore {
           }
         } else {
           mutation.rollback();
-          this.syncState.set('error');
+          if (
+            error instanceof HttpErrorResponse &&
+            error.status === 409 &&
+            error.error?.code === 'revision_conflict' &&
+            mutation.onConflict
+          ) {
+            this.conflict.set(mutation.onConflict(error.error.current));
+            this.syncState.set('synced');
+          } else {
+            this.syncState.set('error');
+          }
         }
       });
   }
@@ -97,6 +136,23 @@ export class ProjectStore {
           this.select(project);
         }
       }
+    });
+  }
+
+  /** Silently refreshes projects from the server when idle and authenticated. */
+  refresh() {
+    if (!this.loaded() || this.inFlight > 0 || this.conflict() || this.auth.status() !== 'authenticated') {
+      return;
+    }
+    this.api.fetchProjects().subscribe({
+      next: (projects) => {
+        if (this.inFlight === 0 && !this.conflict()) {
+          this.replaceAll(projects);
+        }
+      },
+      error: () => {
+        // Silent background refresh ignores transient errors.
+      },
     });
   }
 
@@ -132,6 +188,7 @@ export class ProjectStore {
       ],
       status: ProjectStatus.NOT_STARTED,
       archivedTasks: [],
+      revision: 1,
     };
     const rollback = this.captureSnapshot();
     this.projects.update((list) => [...list, optimistic]);
@@ -144,34 +201,71 @@ export class ProjectStore {
     });
   }
 
-  rename(project: Project, newName: string) {
+  rename(project: Project, newName: string, force = false) {
     const trimmed = newName.trim();
     if (!trimmed || trimmed === project.name) return;
+    const expectedRev = force ? undefined : project.revision;
     const rollback = this.captureSnapshot();
     project.name = trimmed;
     this.notifyProjectsChanged();
 
     this.enqueue({
-      run: () => this.api.updateProject(project.id, { name: trimmed }),
+      run: () => this.api.updateProject(project.id, { name: trimmed }, expectedRev),
       onSuccess: (updated) => this.replaceProject(project.id, updated as Project),
+      onConflict: (raw) => {
+        const server = raw as Project;
+        this.replaceProject(project.id, server);
+        return {
+          kind: 'project',
+          label: server.name,
+          action: 'rename project',
+          serverSummary: `Name: "${server.name}" (status: ${server.status})`,
+          localSummary: `Name: "${trimmed}"`,
+          keepServer: () => this.conflict.set(null),
+          retryForce: () => {
+            this.conflict.set(null);
+            const latest = this.projects().find((p) => p.id === project.id);
+            if (latest) this.rename(latest, trimmed, true);
+          },
+        };
+      },
       rollback,
     });
   }
 
-  setStatus(project: Project, status: ProjectStatus) {
+  setStatus(project: Project, status: ProjectStatus, force = false) {
     if (project.status === status) return;
+    const expectedRev = force ? undefined : project.revision;
     const rollback = this.captureSnapshot();
     project.status = status;
     this.notifyProjectsChanged();
 
     this.enqueue({
-      run: () => this.api.updateProject(project.id, { status }),
+      run: () => this.api.updateProject(project.id, { status }, expectedRev),
       onSuccess: (updated) => this.replaceProject(project.id, updated as Project),
+      onConflict: (raw) => {
+        const server = raw as Project;
+        this.replaceProject(project.id, server);
+        return {
+          kind: 'project',
+          label: server.name,
+          action: 'change project status',
+          serverSummary: `Status: ${server.status}`,
+          localSummary: `Status: ${status}`,
+          keepServer: () => this.conflict.set(null),
+          retryForce: () => {
+            this.conflict.set(null);
+            const latest = this.projects().find((p) => p.id === project.id);
+            if (latest) this.setStatus(latest, status, true);
+          },
+        };
+      },
       rollback,
     });
   }
 
-  moveProject(project: Project, beforeId: string | null, status: ProjectStatus) {
+  moveProject(project: Project, beforeId: string | null, status: ProjectStatus, force = false) {
+    const expectedRev = force ? undefined : project.revision;
     const rollback = this.captureSnapshot();
     const list = [...this.projects()];
     const fromIdx = list.findIndex((p) => p.id === project.id);
@@ -187,13 +281,31 @@ export class ProjectStore {
     this.projects.set(list);
 
     this.enqueue({
-      run: () => this.api.moveProject(project.id, { before: beforeId, status }),
+      run: () => this.api.moveProject(project.id, { before: beforeId, status }, expectedRev),
       onSuccess: (updated) => this.replaceProject(project.id, updated as Project),
+      onConflict: (raw) => {
+        const server = raw as Project;
+        this.replaceProject(project.id, server);
+        return {
+          kind: 'project',
+          label: server.name,
+          action: 'move project',
+          serverSummary: `Status: ${server.status} (rev ${server.revision})`,
+          localSummary: `Move to status: ${status}`,
+          keepServer: () => this.conflict.set(null),
+          retryForce: () => {
+            this.conflict.set(null);
+            const latest = this.projects().find((p) => p.id === project.id);
+            if (latest) this.moveProject(latest, beforeId, status, true);
+          },
+        };
+      },
       rollback,
     });
   }
 
-  delete(project: Project) {
+  delete(project: Project, force = false) {
+    const expectedRev = force ? undefined : project.revision;
     const rollback = this.captureSnapshot();
     const remaining = this.projects().filter((p) => p.id !== project.id);
     this.projects.set(remaining);
@@ -202,7 +314,24 @@ export class ProjectStore {
     }
 
     this.enqueue({
-      run: () => this.api.deleteProject(project.id),
+      run: () => this.api.deleteProject(project.id, expectedRev),
+      onConflict: (raw) => {
+        const server = raw as Project;
+        this.replaceProject(project.id, server);
+        return {
+          kind: 'project',
+          label: server.name,
+          action: 'delete project',
+          serverSummary: `Project "${server.name}" was updated on the server (rev ${server.revision}).`,
+          localSummary: 'Delete project',
+          keepServer: () => this.conflict.set(null),
+          retryForce: () => {
+            this.conflict.set(null);
+            const latest = this.projects().find((p) => p.id === project.id);
+            if (latest) this.delete(latest, true);
+          },
+        };
+      },
       rollback,
     });
   }
@@ -223,6 +352,7 @@ export class ProjectStore {
       checklist: [],
       notes: '',
       completedAt: column.id === DONE_COLUMN_ID ? new Date().toISOString() : null,
+      revision: 1,
     };
     column.tasks.push(task);
     if (project.status === ProjectStatus.NOT_STARTED && hasStarted(project)) {
@@ -250,12 +380,18 @@ export class ProjectStore {
     });
   }
 
-  moveTask(project: Project, task: Task, targetColumnId: string, beforeTaskId: number | null) {
+  moveTask(
+    project: Project,
+    task: Task,
+    targetColumnId: string,
+    beforeTaskId: number | null,
+    force = false,
+  ) {
     const targetCol = project.columns.find((c) => c.id === targetColumnId);
     if (!targetCol) return;
+    const expectedRev = force ? undefined : task.revision;
     const rollback = this.captureSnapshot();
 
-    // Remove from current column (or archive)
     for (const col of project.columns) {
       const idx = col.tasks.findIndex((t) => t.id === task.id);
       if (idx !== -1) {
@@ -264,7 +400,6 @@ export class ProjectStore {
       }
     }
 
-    // Insert before `beforeTaskId` or at the end
     const insertIdx = beforeTaskId !== null ? targetCol.tasks.findIndex((t) => t.id === beforeTaskId) : -1;
     if (insertIdx !== -1) {
       targetCol.tasks.splice(insertIdx, 0, task);
@@ -272,7 +407,6 @@ export class ProjectStore {
       targetCol.tasks.push(task);
     }
 
-    // Optimistically mirror server rules (completedAt + not_started -> active)
     if (targetColumnId === DONE_COLUMN_ID) {
       task.completedAt ||= new Date().toISOString();
     } else {
@@ -284,16 +418,39 @@ export class ProjectStore {
     this.notifyProjectsChanged();
 
     this.enqueue({
-      run: () => this.api.moveTask(project.id, task.id, targetColumnId, beforeTaskId),
+      run: () => this.api.moveTask(project.id, task.id, targetColumnId, beforeTaskId, expectedRev),
       onSuccess: (res) => {
         const { task: saved, projectStatus } = res as { task: Task; projectStatus: ProjectStatus | null };
         this.reconcileTask(project.id, task.id, saved, projectStatus);
+      },
+      onConflict: (raw) => {
+        const server = raw as Task;
+        this.reconcileTask(project.id, task.id, server, null);
+        return {
+          kind: 'task',
+          label: server.content,
+          action: `move task to "${targetCol.title}"`,
+          serverSummary: describeTask(server),
+          localSummary: `Move "${task.content}" to ${targetCol.title}`,
+          keepServer: () => {
+            this.conflict.set(null);
+            this.refresh();
+          },
+          retryForce: () => {
+            this.conflict.set(null);
+            const latestProj = this.projects().find((p) => p.id === project.id);
+            const latestTask = latestProj ? findTaskInProject(latestProj, task.id) : null;
+            if (latestProj && latestTask) {
+              this.moveTask(latestProj, latestTask, targetColumnId, beforeTaskId, true);
+            }
+          },
+        };
       },
       rollback,
     });
   }
 
-  updateTask(updated: Task) {
+  updateTask(updated: Task, force = false) {
     const project = this.currentProject();
     if (!project) return;
 
@@ -303,18 +460,36 @@ export class ProjectStore {
     const patch = diffTask(existing, updated);
     if (Object.keys(patch).length === 0) return;
 
+    const expectedRev = force ? undefined : existing.revision;
     const rollback = this.captureSnapshot();
     replaceTaskInProject(project, updated.id, updated);
     this.notifyProjectsChanged();
 
     this.enqueue({
-      run: () => this.api.updateTask(project.id, updated.id, patch),
+      run: () => this.api.updateTask(project.id, updated.id, patch, expectedRev),
       onSuccess: (saved) => this.reconcileTask(project.id, updated.id, saved as Task, null),
+      onConflict: (raw) => {
+        const server = raw as Task;
+        this.reconcileTask(project.id, updated.id, server, null);
+        return {
+          kind: 'task',
+          label: server.content,
+          action: 'save task edits',
+          serverSummary: describeTask(server),
+          localSummary: describeTask(updated),
+          keepServer: () => this.conflict.set(null),
+          retryForce: () => {
+            this.conflict.set(null);
+            this.updateTask({ ...updated, revision: server.revision }, true);
+          },
+        };
+      },
       rollback,
     });
   }
 
-  deleteTask(project: Project, task: Task) {
+  deleteTask(project: Project, task: Task, force = false) {
+    const expectedRev = force ? undefined : task.revision;
     const rollback = this.captureSnapshot();
     let removed = false;
     for (const col of project.columns) {
@@ -336,7 +511,27 @@ export class ProjectStore {
     this.notifyProjectsChanged();
 
     this.enqueue({
-      run: () => this.api.deleteTask(project.id, task.id),
+      run: () => this.api.deleteTask(project.id, task.id, expectedRev),
+      onConflict: (raw) => {
+        const server = raw as Task;
+        this.reconcileTask(project.id, task.id, server, null);
+        return {
+          kind: 'task',
+          label: server.content,
+          action: 'delete task',
+          serverSummary: describeTask(server),
+          localSummary: `Delete "${task.content}"`,
+          keepServer: () => this.conflict.set(null),
+          retryForce: () => {
+            this.conflict.set(null);
+            const latestProj = this.projects().find((p) => p.id === project.id);
+            const latestTask = latestProj ? findTaskInProject(latestProj, task.id) : null;
+            if (latestProj && latestTask) {
+              this.deleteTask(latestProj, latestTask, true);
+            }
+          },
+        };
+      },
       rollback,
     });
   }
@@ -453,6 +648,17 @@ function replaceTaskInProject(project: Project, taskId: number, replacement: Tas
   if (archivedIdx !== -1) {
     project.archivedTasks[archivedIdx] = replacement;
   }
+}
+
+function describeTask(task: Task): string {
+  const parts = [`Title: "${task.content}"`];
+  if (task.description) parts.push(`Description: ${task.description}`);
+  if (task.checklist?.length) {
+    const done = task.checklist.filter((i) => i.completed).length;
+    parts.push(`Checklist: ${done}/${task.checklist.length} done`);
+  }
+  if (task.notes) parts.push(`Notes: ${task.notes}`);
+  return parts.join('\n');
 }
 
 function diffTask(prev: Task, next: Task): TaskPatchPayload {

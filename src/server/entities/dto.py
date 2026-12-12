@@ -23,6 +23,8 @@ class Task(BaseModel):
     notes: Optional[str] = ""
     # ISO 8601 time the task entered the "done" column; set and cleared by the client.
     completedAt: Optional[str] = None
+    # Monotonic revision number incremented on every task edit/move.
+    revision: int = 1
 
 class Column(BaseModel):
     id: str
@@ -36,6 +38,8 @@ class Project(BaseModel):
     status:ProjectStatus = ProjectStatus.ACTIVE
     # Done tasks moved off the board after `UserSettings.archiveDoneAfterDays`.
     archivedTasks: List[Task] = []
+    # Monotonic revision number incremented on project metadata/column changes.
+    revision: int = 1
 
 
 # --- Granular API Requests ---

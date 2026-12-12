@@ -14,6 +14,7 @@ import { SettingsModalComponent } from './features/settings-modal/settings-modal
 import { SidebarComponent } from './features/sidebar/sidebar.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import { ConfirmDialogComponent } from './shared/confirm-dialog/confirm-dialog.component';
+import { ConflictModalComponent } from './shared/conflict-modal/conflict-modal.component';
 
 @Component({
   selector: 'app-root',
@@ -25,6 +26,7 @@ import { ConfirmDialogComponent } from './shared/confirm-dialog/confirm-dialog.c
     LoginComponent,
     DeviceApproveComponent,
     ConfirmDialogComponent,
+    ConflictModalComponent,
     SettingsModalComponent,
     HistoryModalComponent,
   ],

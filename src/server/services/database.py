@@ -159,14 +159,20 @@ class ProjectsDatabase:
             }
         return self._mutate(op, author=author)
 
-    def update_project(self, project_id: str, patch: ProjectPatch, author: Optional[HistoryAuthor] = None) -> Project:
+    def update_project(
+        self,
+        project_id: str,
+        patch: ProjectPatch,
+        author: Optional[HistoryAuthor] = None,
+        expected_revision: Optional[int] = None,
+    ) -> Project:
         def op(ps: List[Project]):
             existing = mutations.find_project(ps, project_id)
             prev_fields = {}
             for field in patch.model_fields_set:
                 val = getattr(existing, field)
                 prev_fields[field] = val.value if isinstance(val, ProjectStatus) else val
-            project = mutations.update_project(ps, project_id, patch)
+            project = mutations.update_project(ps, project_id, patch, expected_revision=expected_revision)
             changed = ", ".join(sorted(prev_fields.keys()))
             return project, {
                 "operation": "project.update",
@@ -178,10 +184,15 @@ class ProjectsDatabase:
             }
         return self._mutate(op, author=author)
 
-    def delete_project(self, project_id: str, author: Optional[HistoryAuthor] = None) -> Project:
+    def delete_project(
+        self,
+        project_id: str,
+        author: Optional[HistoryAuthor] = None,
+        expected_revision: Optional[int] = None,
+    ) -> Project:
         def op(ps: List[Project]):
             idx = next((i for i, p in enumerate(ps) if p.id == project_id), None)
-            deleted = mutations.delete_project(ps, project_id)
+            deleted = mutations.delete_project(ps, project_id, expected_revision=expected_revision)
             return deleted, {
                 "operation": "project.delete",
                 "summary": f"Deleted project '{deleted.name}'",
@@ -198,12 +209,15 @@ class ProjectsDatabase:
         before: Optional[str] = None,
         status: Optional[ProjectStatus] = None,
         author: Optional[HistoryAuthor] = None,
+        expected_revision: Optional[int] = None,
     ) -> Project:
         def op(ps: List[Project]):
             idx = next((i for i, p in enumerate(ps) if p.id == project_id), None)
             existing = mutations.find_project(ps, project_id)
             old_status = existing.status.value
-            project = mutations.move_project(ps, project_id, before=before, status=status)
+            project = mutations.move_project(
+                ps, project_id, before=before, status=status, expected_revision=expected_revision
+            )
             return project, {
                 "operation": "project.move",
                 "summary": f"Moved project '{project.name}'",
@@ -301,7 +315,12 @@ class ProjectsDatabase:
         return self._mutate(op, author=author)
 
     def update_task(
-        self, project_id: str, task_id: int, patch: TaskPatch, author: Optional[HistoryAuthor] = None
+        self,
+        project_id: str,
+        task_id: int,
+        patch: TaskPatch,
+        author: Optional[HistoryAuthor] = None,
+        expected_revision: Optional[int] = None,
     ) -> Task:
         def op(ps: List[Project]):
             project = mutations.find_project(ps, project_id)
@@ -313,7 +332,7 @@ class ProjectsDatabase:
                     prev_fields[field] = [i.model_dump(mode="json") for i in val]
                 else:
                     prev_fields[field] = val
-            task = mutations.update_task(ps, project_id, task_id, patch)
+            task = mutations.update_task(ps, project_id, task_id, patch, expected_revision=expected_revision)
             return task, {
                 "operation": "task.update",
                 "summary": f"Updated '{task.content}'",
@@ -328,12 +347,18 @@ class ProjectsDatabase:
             }
         return self._mutate(op, author=author)
 
-    def delete_task(self, project_id: str, task_id: int, author: Optional[HistoryAuthor] = None) -> Task:
+    def delete_task(
+        self,
+        project_id: str,
+        task_id: int,
+        author: Optional[HistoryAuthor] = None,
+        expected_revision: Optional[int] = None,
+    ) -> Task:
         def op(ps: List[Project]):
             project = mutations.find_project(ps, project_id)
             col, idx, _ = mutations.find_task(project, task_id)
             col_id = col.id if col is not None else None
-            deleted = mutations.delete_task(ps, project_id, task_id)
+            deleted = mutations.delete_task(ps, project_id, task_id, expected_revision=expected_revision)
             return deleted, {
                 "operation": "task.delete",
                 "summary": f"Deleted '{deleted.content}'",
@@ -356,6 +381,7 @@ class ProjectsDatabase:
         target_column_id: str,
         before: Optional[int] = None,
         author: Optional[HistoryAuthor] = None,
+        expected_revision: Optional[int] = None,
     ) -> Tuple[Project, Task]:
         def op(ps: List[Project]):
             project_before = mutations.find_project(ps, project_id)
@@ -364,7 +390,14 @@ class ProjectsDatabase:
             old_cid = src_col.id if src_col is not None else None
             old_completed = existing_task.completedAt
             dst_title = mutations.find_column(project_before, target_column_id).title
-            project, task = mutations.move_task(ps, project_id, task_id, target_column_id, before=before)
+            project, task = mutations.move_task(
+                ps,
+                project_id,
+                task_id,
+                target_column_id,
+                before=before,
+                expected_revision=expected_revision,
+            )
             action = f"Reordered '{task.content}' in {dst_title}" if old_cid == target_column_id else f"Moved '{task.content}' to {dst_title}"
             return (project, task), {
                 "operation": "task.move",

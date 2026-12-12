@@ -117,6 +117,7 @@ A user owns a list of **projects**. Each project has an ordered list of **column
 | `status` | `"not_started"` \| `"active"` \| `"archived"` | Defaults to `"active"` if omitted. |
 | `columns` | Column[] | Order is the display order (left → right). |
 | `archivedTasks` | Task[] | Done tasks moved off the board (see archive rules below). Defaults to `[]`. Keep it when you write. |
+| `revision` | integer | Monotonic revision incremented on project metadata/column changes (starts at `1`). Returned as `ETag` on single-project responses. |
 
 ### Column
 
@@ -151,6 +152,7 @@ Older projects may differ, so always find columns by `id` or `title` at runtime 
 | `checklistTitle` | string | `""` | Heading of the checklist. The UI uses `"Todos :"`. |
 | `completedAt` | string \| null | `null` | ISO 8601 time the task entered the `done` column. Set it when you move a task into `done`; set `null` when you move it out. |
 | `checklist` | ChecklistItem[] | `[]` | |
+| `revision` | integer | `1` | Monotonic revision incremented on every task edit, move, or restore. Returned as `ETag` on single-task responses. |
 
 ### ChecklistItem
 
@@ -241,6 +243,27 @@ No auth. Returns `200 {"status": "ok"}`. Use it for connectivity checks.
 ### `POST api/projects` (array body — **Deprecated**)
 
 Passing a JSON **array** (`Project[]`) to `POST api/projects` replaces the user's entire project list. This mode is **deprecated** (the response includes `Deprecation: true`), kept only for import/restore and legacy clients, and will be removed in a future release. Use the granular endpoints above for all normal edits.
+
+### Optimistic concurrency (`If-Match` & `409`)
+
+Every project and task carries a monotonic integer `revision` (also returned as `ETag: "<revision>"` on single-resource responses).
+
+To avoid overwriting a concurrent edit on the same project or task, send `If-Match: "<revision>"` on `PATCH`, `move`, or `DELETE` requests:
+
+- If the server's current revision matches, the update succeeds and increments `revision`.
+- If another client changed that element in the meantime, the server rejects the write with **`409 Conflict`** and includes the current server state so the client can reconcile or prompt the user:
+
+```json
+{
+  "detail": "Revision conflict: expected 1, current is 2",
+  "code": "revision_conflict",
+  "expected": 1,
+  "actual": 2,
+  "current": { "...current task or project..." }
+}
+```
+
+Omitting `If-Match` (or sending `If-Match: *`) applies the change unconditionally.
 
 ### History & Snapshots
 
